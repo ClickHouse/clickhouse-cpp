@@ -134,9 +134,6 @@ Apply them in this order:
    `v2.6.2` and `v2.6.1`). A defect that only `master` has (after the latest
    tag) is not a release regression: no modifier, but write "unreleased
    regression" in the reason, so that it is fixed before the next release.
-3. **Customer request in Linear.** The issue links (`linear.app`) a Linear
-   issue for a customer request: up one level, but never to `Urgent` (`High`
-   stays `High`).
 
 ## 5. Confidence
 
