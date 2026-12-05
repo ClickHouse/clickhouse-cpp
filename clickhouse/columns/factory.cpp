@@ -91,7 +91,12 @@ static ColumnRef CreateTerminalColumn(const TypeAst& ast) {
         return std::make_shared<ColumnFloat64>();
 
     case Type::Decimal:
-        return std::make_shared<ColumnDecimal>(GetASTChildElement(ast, 0).value, GetASTChildElement(ast, -1).value);
+        // Like the server, read Decimal as Decimal(10, 0) and Decimal(P) as Decimal(P, 0).
+        if (ast.elements.empty()) {
+            return std::make_shared<ColumnDecimal>(10, 0);
+        }
+        return std::make_shared<ColumnDecimal>(GetASTChildElement(ast, 0).value,
+                                               ast.elements.size() > 1 ? GetASTChildElement(ast, -1).value : 0);
     case Type::Decimal32:
         return std::make_shared<ColumnDecimal>(9, GetASTChildElement(ast, 0).value);
     case Type::Decimal64:

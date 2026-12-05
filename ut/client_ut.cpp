@@ -1,5 +1,6 @@
 #include <clickhouse/client.h>
 #include <clickhouse/columns/bool.h>
+#include <clickhouse/columns/factory.h>
 
 #include "clickhouse/base/socket.h"
 #include "clickhouse/types/bignum.h"
@@ -1022,6 +1023,34 @@ TEST_P(ClientCase, EscapeRoundtrip_Enum) {
             }
         });
     EXPECT_EQ(enum_items.size(), row);
+}
+
+TEST_P(ClientCase, DecimalShortFormsFromTypeName) {
+    // Decimal(P) is Decimal(P, 0) and Decimal is Decimal(10, 0): a column made from the declared type name inserts.
+    client_->Execute(
+        "CREATE TEMPORARY TABLE IF NOT EXISTS "
+        "test_clickhouse_cpp_decimal_short (d Decimal(9), e Decimal)");
+
+    auto d = CreateColumnByType("Decimal(9)");
+    auto e = CreateColumnByType("Decimal");
+    ASSERT_NE(nullptr, d);
+    ASSERT_NE(nullptr, e);
+    d->As<ColumnDecimal>()->Append(123456789);
+    e->As<ColumnDecimal>()->Append(-1234567890);
+
+    Block b;
+    b.AppendColumn("d", d);
+    b.AppendColumn("e", e);
+    client_->Insert("test_clickhouse_cpp_decimal_short", b);
+
+    size_t rows = 0;
+    client_->Select("SELECT toString(d), toString(e) FROM test_clickhouse_cpp_decimal_short", [&rows](const Block& block) {
+        for (size_t i = 0; i < block.GetRowCount(); ++i, ++rows) {
+            EXPECT_EQ("123456789", block[0]->As<ColumnString>()->At(i));
+            EXPECT_EQ("-1234567890", block[1]->As<ColumnString>()->At(i));
+        }
+    });
+    EXPECT_EQ(1u, rows);
 }
 
 TEST_P(ClientCase, Decimal) {
