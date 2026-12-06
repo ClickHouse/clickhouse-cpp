@@ -259,6 +259,15 @@ private:
     mutable std::vector<uint8_t> written_;
 };
 
+/// A block with one row in the UInt8 column `x`.
+Block XBlock() {
+    Block block;
+    auto x = std::make_shared<ColumnUInt8>();
+    x->Append(1);
+    block.AppendColumn("x", x);
+    return block;
+}
+
 /// The first connection serves `first_script`, and `operation` must throw
 /// `ExpectedException`. A failure in the middle of a request or a response
 /// makes the connection unusable: the native protocol does not tell the size
@@ -543,15 +552,30 @@ TEST(ClientProtocol, UnexpectedHelloPacketClosesConnection) {
         [](Client& client) { SelectX(client); });
 }
 
-TEST(ClientProtocol, NestedServerExceptionClosesConnection) {
-    // The client does not read nested exceptions, so their data stays unread.
+/// An exception packet with one nested exception.
+std::vector<uint8_t> NestedExceptionPacket() {
     std::vector<uint8_t> exception = kWellFormedExceptionPacket;
     exception.back() = 0x01; // has_nested = true
     // The nested exception has the same fields, without the packet type.
     const std::vector<uint8_t> nested(kWellFormedExceptionPacket.begin() + 1, kWellFormedExceptionPacket.end());
+    return Concat({exception, nested});
+}
+
+TEST(ClientProtocol, NestedServerExceptionClosesConnection) {
+    // The client does not read nested exceptions, so their data stays unread.
     ExpectFailureClosesConnection<ServerException>(
-        Concat({kServerHello, exception, nested, DataPacket(1), kEndOfStreamPacket}),
+        Concat({kServerHello, NestedExceptionPacket(), DataPacket(1), kEndOfStreamPacket}),
         [](Client& client) { SelectX(client); });
+}
+
+TEST(ClientProtocol, NestedServerExceptionWithCallbackErrorClosesConnection) {
+    ExpectFailureClosesConnection<CallbackError>(
+        Concat({kServerHello, NestedExceptionPacket(), DataPacket(1), kEndOfStreamPacket}),
+        [](Client& client) {
+            Query query("SELECT x");
+            query.OnException([](const Exception&) { throw CallbackError{}; });
+            client.Select(query);
+        });
 }
 
 TEST(ClientProtocol, PingWithUnexpectedPacketClosesConnection) {
@@ -577,6 +601,12 @@ TEST(ClientProtocol, CorruptPacketInBeginInsertClosesConnection) {
     ExpectFailureClosesConnection<ProtocolError>(
         Concat({kServerHello, kCorruptProgressPacket, DataPacket(1), kEndOfStreamPacket}),
         [](Client& client) { client.BeginInsert(Query("INSERT INTO t VALUES")); });
+}
+
+TEST(ClientProtocol, CorruptPacketInInsertClosesConnection) {
+    ExpectFailureClosesConnection<ProtocolError>(
+        Concat({kServerHello, kCorruptProgressPacket, DataPacket(1), kEndOfStreamPacket}),
+        [](Client& client) { client.Insert("t", XBlock()); });
 }
 
 TEST(ClientProtocol, CorruptPacketInEndInsertClosesConnection) {
@@ -634,6 +664,7 @@ TEST(ClientProtocol, ServerExceptionKeepsConnection) {
 
     check([](Client& client) { SelectX(client); });
     check([](Client& client) { client.BeginInsert(Query("INSERT INTO t VALUES")); });
+    check([](Client& client) { client.Insert("t", XBlock()); });
 }
 
 TEST(ClientProtocol, PingBeforeQueryMakesOneConnectionAttemptPerRetry) {
@@ -811,10 +842,7 @@ TEST(ClientProtocol, PartlyWrittenInsertBlockClosesConnection) {
 }
 
 TEST(ClientProtocol, ExternalDataChecksServerOfNewConnection) {
-    Block data;
-    auto x = std::make_shared<ColumnUInt8>();
-    x->Append(1);
-    data.AppendColumn("x", x);
+    const Block data = XBlock();
     const ExternalTables tables{{"t", data}};
 
     {

@@ -998,22 +998,24 @@ bool Client::Impl::ReceiveException(ServerError & error) {
         return false;
     }
 
-    if (has_nested) {
-        // The client does not read nested exceptions. Their data stays in
-        // the stream, so the connection is not usable.
-        CloseConnection();
-    }
-
     if (events_) {
         try {
             events_->OnServerException(*e);
         } catch (...) {
             // The exception packet is the last packet of the response, and
-            // the client has read all of it. Thus, the connection stays
-            // usable.
-            state_ = State::Idle;
+            // the client has read all of it. Thus, without nested exceptions,
+            // the connection stays usable.
+            if (!has_nested) {
+                state_ = State::Idle;
+            }
             throw;
         }
+    }
+
+    if (has_nested) {
+        // The client does not read nested exceptions. Their data stays in
+        // the stream, so the connection is not usable.
+        CloseConnection();
     }
 
     error = ServerError(e);

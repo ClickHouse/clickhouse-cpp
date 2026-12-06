@@ -252,10 +252,10 @@ using ExternalTables = std::vector<ExternalTable>;
  *
  * A server exception is the last packet of a response. Thus, after a query or
  * an insert fails with a server exception, the connection stays open. This is
- * also true when the exception callback of the query throws. The only exception
- * is a server exception with nested exceptions, which the client does not read:
- * then the client closes the connection. Current ClickHouse servers do not send
- * nested exceptions.
+ * also true when the exception callback of the query throws. But if the server
+ * exception has nested exceptions, which the client does not read, the client
+ * closes the connection. Current ClickHouse servers do not send nested
+ * exceptions.
  */
 class Client {
 public:
