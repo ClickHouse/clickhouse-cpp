@@ -51,6 +51,15 @@ INSTANTIATE_TEST_SUITE_P(InnerType, CreateColumnBySimpleAggregateFunctionType, :
     std::make_tuple("SimpleAggregateFunction(anyLast, Tuple(UInt64, String))", "Tuple(UInt64, String)")
 ));
 
+TEST(CreateColumnByType, DecimalPrecisionOverLimit) {
+    // The server sends Decimal256(S) as Decimal(76, S). The library has no 32-byte Decimal column.
+    EXPECT_NE(nullptr, CreateColumnByType("Decimal(38, 2)"));
+    EXPECT_THROW(CreateColumnByType("Decimal(39, 2)"), ValidationError);
+    EXPECT_THROW(CreateColumnByType("Decimal(76, 2)"), ValidationError);
+    EXPECT_THROW(CreateColumnByType("Nullable(Decimal(76, 2))"), ValidationError);
+    EXPECT_THROW(CreateColumnByType("Array(Decimal(76, 2))"), ValidationError);
+}
+
 TEST(CreateColumnByType, UnmatchedBrackets) {
     // When type string has unmatched brackets, CreateColumnByType must return nullptr.
     ASSERT_EQ(nullptr, CreateColumnByType("FixedString(10"));
