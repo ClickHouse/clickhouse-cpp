@@ -1816,6 +1816,82 @@ TEST_P(ClientCase, InteractiveSelect_WithCallbacks) {
     EXPECT_TRUE(progress_received);
 }
 
+TEST_P(ClientCase, CallbackExceptionDoesNotAffectNextQuery) {
+    // No library exception has this type.
+    struct CallbackError {};
+
+    // The callback fails on the first block, while most of the response is
+    // not received yet.
+    Query query("SELECT number FROM system.numbers LIMIT 100000");
+    query.SetSetting("max_block_size", {"100"});
+    query.OnData([](const Block& block) {
+        if (block.GetRowCount() > 0) {
+            throw CallbackError{};
+        }
+    });
+    EXPECT_THROW(client_->Execute(query), CallbackError);
+    EXPECT_FALSE(client_->IsSelecting());
+
+    std::vector<uint64_t> values;
+    client_->Select("SELECT toUInt64(42)", [&values](const Block& block) {
+        for (size_t i = 0; i < block.GetRowCount(); ++i) {
+            values.push_back(block[0]->AsStrict<ColumnUInt64>()->At(i));
+        }
+    });
+    EXPECT_EQ(values, std::vector<uint64_t>{42});
+}
+
+TEST_P(ClientCase, ExceptionCallbackErrorKeepsSession) {
+    // No library exception has this type.
+    struct CallbackError {};
+
+    client_->Execute("DROP TEMPORARY TABLE IF EXISTS test_clickhouse_cpp_session_marker");
+    client_->Execute("CREATE TEMPORARY TABLE test_clickhouse_cpp_session_marker (x UInt8)");
+    client_->Execute("INSERT INTO test_clickhouse_cpp_session_marker VALUES (73)");
+
+    // The server exception is the last packet of the response, so the
+    // connection stays open.
+    Query query("SELECT missing_column FROM test_clickhouse_cpp_session_marker");
+    query.OnException([](const Exception&) { throw CallbackError{}; });
+    EXPECT_THROW(client_->Execute(query), CallbackError);
+    EXPECT_FALSE(client_->IsSelecting());
+
+    // The temporary table exists only in the session of this connection.
+    std::vector<uint8_t> values;
+    client_->Select("SELECT x FROM test_clickhouse_cpp_session_marker", [&values](const Block& block) {
+        for (size_t i = 0; i < block.GetRowCount(); ++i) {
+            values.push_back(block[0]->AsStrict<ColumnUInt8>()->At(i));
+        }
+    });
+    EXPECT_EQ(values, std::vector<uint8_t>{73});
+}
+
+TEST_P(ClientCase, InsertServerExceptionKeepsSession) {
+    client_->Execute("DROP TEMPORARY TABLE IF EXISTS test_clickhouse_cpp_insert_marker");
+    client_->Execute("CREATE TEMPORARY TABLE test_clickhouse_cpp_insert_marker "
+                     "(x UInt8, CONSTRAINT x_is_small CHECK x < 100)");
+
+    const auto insert = [this](uint8_t value) {
+        Block block;
+        auto x = std::make_shared<ColumnUInt8>();
+        x->Append(value);
+        block.AppendColumn("x", x);
+        client_->Insert("test_clickhouse_cpp_insert_marker", block);
+    };
+    EXPECT_THROW(insert(200), ServerException);
+    EXPECT_FALSE(client_->IsInserting());
+
+    // The temporary table exists only in the session of this connection.
+    insert(73);
+    std::vector<uint8_t> values;
+    client_->Select("SELECT x FROM test_clickhouse_cpp_insert_marker", [&values](const Block& block) {
+        for (size_t i = 0; i < block.GetRowCount(); ++i) {
+            values.push_back(block[0]->AsStrict<ColumnUInt8>()->At(i));
+        }
+    });
+    EXPECT_EQ(values, std::vector<uint8_t>{73});
+}
+
 const auto LocalHostEndpoint = ClientOptions()
         .SetHost(           getEnvOrDefault("CLICKHOUSE_HOST",     "localhost"))
         .SetPort(   getEnvOrDefault<size_t>("CLICKHOUSE_PORT",     "9000"))
