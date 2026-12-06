@@ -317,7 +317,10 @@ DecimalType::DecimalType(size_t precision, size_t scale)
     : Type(Decimal),
       precision_(precision),
       scale_(scale) {
-    // TODO: assert(precision <= 38 && precision > 0);
+    // Decimal256 (precision 39..76) is not supported: ColumnDecimal stores at most 16 bytes per value.
+    if (precision < 1 || precision > 38) {
+        throw ValidationError("Decimal precision must be between 1 and 38, got " + std::to_string(precision));
+    }
 }
 
 static std::string EscapeStringLiteral(std::string_view in)
