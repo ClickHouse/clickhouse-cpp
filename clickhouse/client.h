@@ -257,7 +257,10 @@ using ExternalTables = std::vector<ExternalTable>;
  * closes the connection. Current ClickHouse servers do not send nested
  * exceptions. After some errors, the server itself closes the connection (for
  * example, when it cannot parse the data of an insert). Then the next operation
- * fails, and the operation after it opens a new connection.
+ * fails, and the operation after it opens a new connection. With
+ * ping_before_query, the ping of the next operation can instead open a new
+ * connection after the retry timeout, with no error. In both cases, the session
+ * state of the old connection is lost.
  */
 class Client {
 public:
