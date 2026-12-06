@@ -9,6 +9,7 @@
 #include <mutex>
 #include <array>
 #include <unordered_map>
+#include <unordered_set>
 
 #if defined _win_
 #include <string.h>
@@ -84,6 +85,112 @@ static const std::unordered_map<std::string, Type::Code> kTypeCode = {
     { "JSON",        Type::JSON },
 };
 
+// Type names that the server reads in any letter case: the families with
+// system.data_type_families.case_insensitive = 1, and Array, Map, Enum8 and Enum16. Keys are lower case.
+static const std::unordered_map<std::string, std::string> kCaseInsensitiveTypeName = {
+    { "bool",       "Bool" },
+    { "datetime",   "DateTime" },
+    { "datetime64", "DateTime64" },
+    { "date",       "Date" },
+    { "date32",     "Date32" },
+    { "decimal",    "Decimal" },
+    { "decimal32",  "Decimal32" },
+    { "decimal64",  "Decimal64" },
+    { "decimal128", "Decimal128" },
+    { "json",       "JSON" },
+    { "time",       "Time" },
+    { "time64",     "Time64" },
+    { "array",      "Array" },
+    { "map",        "Map" },
+    { "enum8",      "Enum8" },
+    { "enum16",     "Enum16" },
+};
+
+// Type aliases of the server (system.data_type_families.alias_to), also in any letter case.
+// Keys are upper case, words are separated by one space.
+static const std::unordered_map<std::string, std::string> kTypeAlias = {
+    { "BOOLEAN",                         "Bool" },
+    { "TIMESTAMP",                       "DateTime" },
+    { "DEC",                             "Decimal" },
+    { "FIXED",                           "Decimal" },
+    { "NUMERIC",                         "Decimal" },
+    { "BINARY",                          "FixedString" },
+    { "FLOAT",                           "Float32" },
+    { "REAL",                            "Float32" },
+    { "SINGLE",                          "Float32" },
+    { "DOUBLE",                          "Float64" },
+    { "DOUBLE PRECISION",                "Float64" },
+    { "INET4",                           "IPv4" },
+    { "INET6",                           "IPv6" },
+    { "BYTE",                            "Int8" },
+    { "INT1",                            "Int8" },
+    { "INT1 SIGNED",                     "Int8" },
+    { "TINYINT",                         "Int8" },
+    { "TINYINT SIGNED",                  "Int8" },
+    { "SMALLINT",                        "Int16" },
+    { "SMALLINT SIGNED",                 "Int16" },
+    { "INT",                             "Int32" },
+    { "INT SIGNED",                      "Int32" },
+    { "INTEGER",                         "Int32" },
+    { "INTEGER SIGNED",                  "Int32" },
+    { "MEDIUMINT",                       "Int32" },
+    { "MEDIUMINT SIGNED",                "Int32" },
+    { "BIGINT",                          "Int64" },
+    { "BIGINT SIGNED",                   "Int64" },
+    { "SIGNED",                          "Int64" },
+    { "INT1 UNSIGNED",                   "UInt8" },
+    { "TINYINT UNSIGNED",                "UInt8" },
+    { "SMALLINT UNSIGNED",               "UInt16" },
+    { "YEAR",                            "UInt16" },
+    { "INT UNSIGNED",                    "UInt32" },
+    { "INTEGER UNSIGNED",                "UInt32" },
+    { "MEDIUMINT UNSIGNED",              "UInt32" },
+    { "BIGINT UNSIGNED",                 "UInt64" },
+    { "BIT",                             "UInt64" },
+    { "SET",                             "UInt64" },
+    { "UNSIGNED",                        "UInt64" },
+    { "BINARY LARGE OBJECT",             "String" },
+    { "BINARY VARYING",                  "String" },
+    { "BLOB",                            "String" },
+    { "BYTEA",                           "String" },
+    { "CHAR",                            "String" },
+    { "CHAR LARGE OBJECT",               "String" },
+    { "CHAR VARYING",                    "String" },
+    { "CHARACTER",                       "String" },
+    { "CHARACTER LARGE OBJECT",          "String" },
+    { "CHARACTER VARYING",               "String" },
+    { "CLOB",                            "String" },
+    { "LONGBLOB",                        "String" },
+    { "LONGTEXT",                        "String" },
+    { "MEDIUMBLOB",                      "String" },
+    { "MEDIUMTEXT",                      "String" },
+    { "NATIONAL CHAR",                   "String" },
+    { "NATIONAL CHAR VARYING",           "String" },
+    { "NATIONAL CHARACTER",              "String" },
+    { "NATIONAL CHARACTER LARGE OBJECT", "String" },
+    { "NATIONAL CHARACTER VARYING",      "String" },
+    { "NCHAR",                           "String" },
+    { "NCHAR LARGE OBJECT",              "String" },
+    { "NCHAR VARYING",                   "String" },
+    { "NVARCHAR",                        "String" },
+    { "TEXT",                            "String" },
+    { "TINYBLOB",                        "String" },
+    { "TINYTEXT",                        "String" },
+    { "VARBINARY",                       "String" },
+    { "VARCHAR",                         "String" },
+    { "VARCHAR2",                        "String" },
+};
+
+// Every proper prefix (in words) of a multi-word alias, upper case: "NATIONAL", "NATIONAL CHARACTER", ...
+static const std::unordered_set<std::string> kMultiWordAliasPrefix = [] {
+    std::unordered_set<std::string> prefixes;
+    for (const auto& [alias, canonical] : kTypeAlias) {
+        for (size_t pos = alias.find(' '); pos != std::string::npos; pos = alias.find(' ', pos + 1))
+            prefixes.insert(alias.substr(0, pos));
+    }
+    return prefixes;
+}();
+
 static constexpr auto kUnescapeMap = [](){
     std::array<char, 256> m{};
     // std::fill or m.fill are not yet constant expressions in C++17
@@ -111,8 +218,47 @@ inline int CompateStringsCaseInsensitive(const L& left, const R& right) {
 #endif
 }
 
+static std::string ToAsciiLower(const StringView& str) {
+    std::string out(str.data(), str.size());
+    for (auto& c : out) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return out;
+}
+
+static std::string ToAsciiUpper(const StringView& str) {
+    std::string out(str.data(), str.size());
+    for (auto& c : out) {
+        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    }
+    return out;
+}
+
+// Name of the type that the server makes from `name`: the canonical name, an alias or the same name in
+// another letter case. Returns `name` itself when it is not a known type name.
+static std::string GetCanonicalTypeName(const std::string& name) {
+    if (kTypeCode.count(name))
+        return name;
+
+    const auto alias = kTypeAlias.find(ToAsciiUpper(name));
+    if (alias != kTypeAlias.end())
+        return alias->second;
+
+    const auto lower = kCaseInsensitiveTypeName.find(ToAsciiLower(name));
+    if (lower != kCaseInsensitiveTypeName.end())
+        return lower->second;
+
+    return name;
+}
+
+// True if `first` and `second` are the first words of a multi-word alias, e.g. "INT" and "UNSIGNED".
+static bool IsMultiWordAliasPart(const std::string& first, const StringView& second) {
+    return kMultiWordAliasPrefix.count(ToAsciiUpper(first) + " " + ToAsciiUpper(second)) != 0
+        || kTypeAlias.count(ToAsciiUpper(first) + " " + ToAsciiUpper(second)) != 0;
+}
+
 static Type::Code GetTypeCode(const std::string& name) {
-    auto it = kTypeCode.find(name);
+    auto it = kTypeCode.find(GetCanonicalTypeName(name));
     if (it != kTypeCode.end()) {
         return it->second;
     }
@@ -120,7 +266,9 @@ static Type::Code GetTypeCode(const std::string& name) {
     return Type::Void;
 }
 
-static TypeAst::Meta GetTypeMeta(const StringView& name) {
+static TypeAst::Meta GetTypeMeta(const std::string& type_name) {
+    const std::string name = GetCanonicalTypeName(type_name);
+
     if (name == "Array") {
         return TypeAst::Array;
     }
@@ -197,14 +345,20 @@ bool TypeParser::Parse(TypeAst* type) {
             }
             case Token::QuotedIdentifier:
             case Token::Name:
-                if (!type_->name.empty()) {
-                    // A second Name token on the same element means the
-                    // previous one was a field name in a named-tuple element
-                    // (e.g. "a" in "Tuple(a Int32, …)").
-                    type_->element_name = std::move(type_->name);
+                if (!type_->name.empty() && token.type == Token::Name && IsMultiWordAliasPart(type_->name, token.value)) {
+                    // A word of an alias with several words, e.g. "UNSIGNED" in "INT UNSIGNED".
+                    type_->name += ' ';
+                    type_->name += token.value.to_string();
+                } else {
+                    if (!type_->name.empty()) {
+                        // A second Name token on the same element means the
+                        // previous one was a field name in a named-tuple element
+                        // (e.g. "a" in "Tuple(a Int32, …)").
+                        type_->element_name = std::move(type_->name);
+                    }
+                    type_->name = token.value.to_string();
                 }
-                type_->meta = GetTypeMeta(token.value);
-                type_->name = token.value.to_string();
+                type_->meta = GetTypeMeta(type_->name);
                 type_->code = GetTypeCode(type_->name);
                 break;
             case Token::Number: {
