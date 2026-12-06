@@ -374,6 +374,13 @@ void Client::Impl::BeginExecuteQuery(const Query& query, bool finalize) {
     }
     EnsureConnected();
 
+    // A query that is not finalized here sends external tables next. The ping
+    // or EnsureConnected() can open a new connection, so check the server of
+    // the current connection.
+    if (!finalize && server_info_.revision < DBMS_MIN_REVISION_WITH_TEMPORARY_TABLES) {
+       throw UnimplementedError("This version of ClickHouse server doesn't support temporary tables");
+    }
+
     query_ = query;
     events_ = static_cast<QueryEvents*>(&query_);
     state_ = State::Selecting;
@@ -430,10 +437,7 @@ void Client::Impl::ExecuteQuery(Query query) {
 
 
 void Client::Impl::SelectWithExternalData(Query query, const ExternalTables& external_tables) {
-    if (server_info_.revision < DBMS_MIN_REVISION_WITH_TEMPORARY_TABLES) {
-       throw UnimplementedError("This version of ClickHouse server doesn't support temporary tables");
-    }
-
+    // BeginExecuteQuery() checks that the server supports temporary tables.
     BeginExecuteQuery(query, /*finalize=*/ false);
     try {
         SendExternalData(external_tables);
@@ -994,14 +998,22 @@ bool Client::Impl::ReceiveException(ServerError & error) {
         return false;
     }
 
-    if (events_) {
-        events_->OnServerException(*e);
-    }
-
     if (has_nested) {
         // The client does not read nested exceptions. Their data stays in
         // the stream, so the connection is not usable.
         CloseConnection();
+    }
+
+    if (events_) {
+        try {
+            events_->OnServerException(*e);
+        } catch (...) {
+            // The exception packet is the last packet of the response, and
+            // the client has read all of it. Thus, the connection stays
+            // usable.
+            state_ = State::Idle;
+            throw;
+        }
     }
 
     error = ServerError(e);
@@ -1367,7 +1379,10 @@ void Client::Impl::RetryGuard(std::function<void()> func) {
             }
 
             // otherwise sleep and try again
-            socket_factory_->sleepFor(options_.retry_timeout);
+            try {
+                socket_factory_->sleepFor(options_.retry_timeout);
+            } catch (const std::system_error&) {
+            }
         }
     }
 

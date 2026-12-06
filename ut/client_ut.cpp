@@ -1841,6 +1841,31 @@ TEST_P(ClientCase, CallbackExceptionDoesNotAffectNextQuery) {
     EXPECT_EQ(values, std::vector<uint64_t>{42});
 }
 
+TEST_P(ClientCase, ExceptionCallbackErrorKeepsSession) {
+    // No library exception has this type.
+    struct CallbackError {};
+
+    client_->Execute("DROP TEMPORARY TABLE IF EXISTS test_clickhouse_cpp_session_marker");
+    client_->Execute("CREATE TEMPORARY TABLE test_clickhouse_cpp_session_marker (x UInt8)");
+    client_->Execute("INSERT INTO test_clickhouse_cpp_session_marker VALUES (73)");
+
+    // The server exception is the last packet of the response, so the
+    // connection stays open.
+    Query query("SELECT missing_column FROM test_clickhouse_cpp_session_marker");
+    query.OnException([](const Exception&) { throw CallbackError{}; });
+    EXPECT_THROW(client_->Execute(query), CallbackError);
+    EXPECT_FALSE(client_->IsSelecting());
+
+    // The temporary table exists only in the session of this connection.
+    std::vector<uint8_t> values;
+    client_->Select("SELECT x FROM test_clickhouse_cpp_session_marker", [&values](const Block& block) {
+        for (size_t i = 0; i < block.GetRowCount(); ++i) {
+            values.push_back(block[0]->AsStrict<ColumnUInt8>()->At(i));
+        }
+    });
+    EXPECT_EQ(values, std::vector<uint8_t>{73});
+}
+
 const auto LocalHostEndpoint = ClientOptions()
         .SetHost(           getEnvOrDefault("CLICKHOUSE_HOST",     "localhost"))
         .SetPort(   getEnvOrDefault<size_t>("CLICKHOUSE_PORT",     "9000"))

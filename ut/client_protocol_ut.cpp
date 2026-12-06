@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <initializer_list>
@@ -214,6 +215,49 @@ std::vector<uint8_t> SelectX(Client& client) {
     });
     return values;
 }
+
+/// Serves kServerHello, then fails each read with a network error: a
+/// connection that breaks after the handshake. If `failed_reads` is set, the
+/// socket counts the failed reads in it.
+class ResetAfterHelloSocket : public SocketBase {
+public:
+    explicit ResetAfterHelloSocket(size_t* failed_reads = nullptr) : failed_reads_(failed_reads) {}
+
+    std::unique_ptr<InputStream> makeInputStream() const override {
+        return std::make_unique<Input>(failed_reads_);
+    }
+    std::unique_ptr<OutputStream> makeOutputStream() const override {
+        return std::make_unique<BufferOutput>(&written_);
+    }
+
+private:
+    class Input : public InputStream {
+    public:
+        explicit Input(size_t* failed_reads)
+            : hello_(kServerHello.data(), kServerHello.size())
+            , failed_reads_(failed_reads)
+        {}
+        bool Skip(size_t) override { return false; }
+
+    protected:
+        size_t DoRead(void* buf, size_t len) override {
+            if (const size_t read = hello_.Read(buf, len)) {
+                return read;
+            }
+            if (failed_reads_) {
+                ++*failed_reads_;
+            }
+            throw std::system_error(std::make_error_code(std::errc::connection_reset));
+        }
+
+    private:
+        ArrayInput hello_;
+        size_t* const failed_reads_;
+    };
+
+    size_t* const failed_reads_;
+    mutable std::vector<uint8_t> written_;
+};
 
 /// The first connection serves `first_script`, and `operation` must throw
 /// `ExpectedException`. A failure in the middle of a request or a response
@@ -595,60 +639,215 @@ TEST(ClientProtocol, ServerExceptionKeepsConnection) {
 TEST(ClientProtocol, PingBeforeQueryMakesOneConnectionAttemptPerRetry) {
     // The first connection breaks after the handshake. All later connection
     // attempts fail.
-    class ResetAfterHelloInput : public InputStream {
-    public:
-        ResetAfterHelloInput() : hello_(kServerHello.data(), kServerHello.size()) {}
-        bool Skip(size_t) override { return false; }
-
-    protected:
-        size_t DoRead(void* buf, size_t len) override {
-            if (const size_t read = hello_.Read(buf, len)) {
-                return read;
-            }
-            throw std::system_error(std::make_error_code(std::errc::connection_reset));
-        }
-
-    private:
-        ArrayInput hello_;
-    };
-
-    class ResetAfterHelloSocket : public SocketBase {
-    public:
-        std::unique_ptr<InputStream> makeInputStream() const override {
-            return std::make_unique<ResetAfterHelloInput>();
-        }
-        std::unique_ptr<OutputStream> makeOutputStream() const override {
-            return std::make_unique<BufferOutput>(&written_);
-        }
-
-    private:
-        mutable std::vector<uint8_t> written_;
-    };
-
     class Factory : public SocketFactory {
     public:
-        explicit Factory(size_t& connects) : connects_(connects) {}
+        Factory(size_t& connects, size_t& failed_reads)
+            : connects_(connects)
+            , failed_reads_(failed_reads)
+        {}
         std::unique_ptr<SocketBase> connect(const ClientOptions&, const Endpoint&) override {
             if (connects_++ > 0) {
                 throw std::system_error(std::make_error_code(std::errc::connection_refused));
             }
-            return std::make_unique<ResetAfterHelloSocket>();
+            return std::make_unique<ResetAfterHelloSocket>(&failed_reads_);
         }
 
     private:
         size_t& connects_;
+        size_t& failed_reads_;
     };
 
     const unsigned int send_retries = 3;
     size_t connects = 0;
+    size_t failed_reads = 0;
     Client client(ScriptedClientOptions()
                       .SetPingBeforeQuery(true)
                       .SetSendRetries(send_retries)
                       .SetRetryTimeout(std::chrono::seconds(0)),
-                  std::make_unique<Factory>(connects));
+                  std::make_unique<Factory>(connects, failed_reads));
 
     EXPECT_THROW(client.Execute("SELECT 1"), std::system_error);
     // The first connection, (send_retries - 1) retries to the same endpoint,
     // then send_retries attempts for the one endpoint during failover.
     EXPECT_EQ(connects, 1u + (send_retries - 1) + send_retries);
+    // After the network error, the client does not use the broken connection
+    // again.
+    EXPECT_EQ(failed_reads, 1u);
+}
+
+TEST(ClientProtocol, InterruptedRetrySleepDoesNotStopRetries) {
+    // The first connection breaks after the handshake, the second one works.
+    // The first sleep before a retry is interrupted.
+    class Factory : public SocketFactory {
+    public:
+        std::unique_ptr<SocketBase> connect(const ClientOptions&, const Endpoint&) override {
+            switch (connects_++) {
+            case 0:
+                return std::make_unique<ResetAfterHelloSocket>();
+            case 1:
+                return std::make_unique<ScriptedSocket>(
+                    Concat({kServerHello, kPongPacket, DataPacket(2), kEndOfStreamPacket}));
+            default:
+                throw std::system_error(std::make_error_code(std::errc::connection_refused));
+            }
+        }
+        void sleepFor(const std::chrono::milliseconds&) override {
+            if (sleeps_++ == 0) {
+                throw std::system_error(std::make_error_code(std::errc::interrupted));
+            }
+        }
+
+    private:
+        size_t connects_ = 0;
+        size_t sleeps_ = 0;
+    };
+
+    Client client(ScriptedClientOptions()
+                      .SetPingBeforeQuery(true)
+                      .SetSendRetries(3)
+                      .SetRetryTimeout(std::chrono::seconds(0)),
+                  std::make_unique<Factory>());
+
+    EXPECT_EQ(SelectX(client), std::vector<uint8_t>{2});
+}
+
+TEST(ClientProtocol, ServerExceptionCallbackErrorKeepsConnection) {
+    // The client has read all of the exception packet when the callback
+    // throws, so the connection stays usable.
+    ConnectionCounters connections;
+    Client client(ScriptedClientOptions(),
+                  std::make_unique<CountingSocketFactory>(
+                      std::vector<std::vector<uint8_t>>{
+                          Concat({kServerHello, kWellFormedExceptionPacket, DataPacket(2), kEndOfStreamPacket}),
+                      },
+                      connections));
+
+    Query query("SELECT x");
+    query.OnException([](const Exception&) { throw CallbackError{}; });
+    EXPECT_THROW(client.Select(query), CallbackError);
+    EXPECT_FALSE(client.IsSelecting());
+
+    EXPECT_EQ(SelectX(client), std::vector<uint8_t>{2});
+    EXPECT_EQ(connections.opened, 1u);
+}
+
+TEST(ClientProtocol, PartlyWrittenInsertBlockClosesConnection) {
+    // After BeginInsert, the transport takes two bytes of the next block,
+    // then the connection breaks.
+    class BreakingOutput : public OutputStream {
+    public:
+        explicit BreakingOutput(const bool& broken) : broken_(broken) {}
+
+    protected:
+        size_t DoWrite(const void*, size_t len) override {
+            if (!broken_) {
+                return len;
+            }
+            if (accepted_ < 2) {
+                const size_t accepted = std::min<size_t>(len, 2 - accepted_);
+                accepted_ += accepted;
+                return accepted;
+            }
+            throw std::system_error(std::make_error_code(std::errc::connection_reset));
+        }
+
+    private:
+        const bool& broken_;
+        size_t accepted_ = 0;
+    };
+
+    class BreakingSocket : public SocketBase {
+    public:
+        BreakingSocket(std::vector<uint8_t> script, const bool& broken)
+            : script_(std::move(script))
+            , broken_(broken)
+        {}
+        std::unique_ptr<InputStream> makeInputStream() const override {
+            return std::make_unique<ArrayInput>(script_.data(), script_.size());
+        }
+        std::unique_ptr<OutputStream> makeOutputStream() const override {
+            return std::make_unique<BreakingOutput>(broken_);
+        }
+
+    private:
+        const std::vector<uint8_t> script_;
+        const bool& broken_;
+    };
+
+    class Factory : public SocketFactory {
+    public:
+        Factory(const bool& broken, size_t& connects)
+            : broken_(broken)
+            , connects_(connects)
+        {}
+        std::unique_ptr<SocketBase> connect(const ClientOptions&, const Endpoint&) override {
+            switch (connects_++) {
+            case 0:
+                // The Data packet gives the structure of the table to BeginInsert.
+                return std::make_unique<BreakingSocket>(Concat({kServerHello, DataPacket(1)}), broken_);
+            case 1:
+                return std::make_unique<ScriptedSocket>(Concat({kServerHello, DataPacket(2), kEndOfStreamPacket}));
+            default:
+                throw std::system_error(std::make_error_code(std::errc::connection_refused));
+            }
+        }
+
+    private:
+        const bool& broken_;
+        size_t& connects_;
+    };
+
+    bool broken = false;
+    size_t connects = 0;
+    Client client(ScriptedClientOptions(), std::make_unique<Factory>(broken, connects));
+
+    const Block block = client.BeginInsert(Query("INSERT INTO t VALUES"));
+    broken = true;
+    EXPECT_THROW(client.SendInsertBlock(block), std::system_error);
+    EXPECT_FALSE(client.IsInserting());
+
+    EXPECT_EQ(SelectX(client), std::vector<uint8_t>{2});
+    EXPECT_EQ(connects, 2u);
+}
+
+TEST(ClientProtocol, ExternalDataChecksServerOfNewConnection) {
+    Block data;
+    auto x = std::make_shared<ColumnUInt8>();
+    x->Append(1);
+    data.AppendColumn("x", x);
+    const ExternalTables tables{{"t", data}};
+
+    {
+        // The old server does not support temporary tables. After a failed
+        // query, the new connection goes to a server that supports them.
+        ConnectionCounters connections;
+        Client client(ScriptedClientOptions(),
+                      std::make_unique<CountingSocketFactory>(
+                          std::vector<std::vector<uint8_t>>{
+                              Concat({kServerHello, kCorruptProgressPacket}),
+                              Concat({kServerHelloWithPatch, kEndOfStreamPacket}),
+                          },
+                          connections));
+
+        EXPECT_THROW(SelectX(client), ProtocolError);
+        EXPECT_NO_THROW(client.SelectWithExternalData(Query("SELECT * FROM t"), tables));
+        EXPECT_EQ(connections.opened, 2u);
+    }
+    {
+        // The opposite. The client sends nothing to the new server, so the
+        // new connection stays usable.
+        ConnectionCounters connections;
+        Client client(ScriptedClientOptions(),
+                      std::make_unique<CountingSocketFactory>(
+                          std::vector<std::vector<uint8_t>>{
+                              Concat({kServerHelloWithPatch, kCorruptProgressPacket}),
+                              Concat({kServerHello, DataPacket(2), kEndOfStreamPacket}),
+                          },
+                          connections));
+
+        EXPECT_THROW(SelectX(client), ProtocolError);
+        EXPECT_THROW(client.SelectWithExternalData(Query("SELECT * FROM t"), tables), UnimplementedError);
+        EXPECT_EQ(SelectX(client), std::vector<uint8_t>{2});
+        EXPECT_EQ(connections.opened, 2u);
+    }
 }
