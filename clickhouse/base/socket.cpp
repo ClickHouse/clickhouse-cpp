@@ -151,6 +151,26 @@ void SetTimeout(SOCKET fd, const SocketTimeoutParams& timeout_params) {
     SetTimeout(fd, SO_SNDTIMEO, timeout_params.send_timeout);
 }
 
+/// Gets SO_RCVTIMEO or SO_SNDTIMEO.
+std::chrono::milliseconds GetTimeout(SOCKET fd, int option) {
+#if defined(_unix_)
+    timeval value{};
+    socklen_t size = sizeof(value);
+    const bool failed = getsockopt(fd, SOL_SOCKET, option, &value, &size) == -1;
+    // Round up, so that a timeout shorter than one millisecond does not become zero (no timeout).
+    const auto timeout = std::chrono::ceil<std::chrono::milliseconds>(std::chrono::seconds(value.tv_sec) + std::chrono::microseconds(value.tv_usec));
+#else
+    DWORD value = 0;
+    int size = sizeof(value);
+    const bool failed = getsockopt(fd, SOL_SOCKET, option, (char*)&value, &size) == SOCKET_ERROR;
+    const auto timeout = std::chrono::milliseconds(value);
+#endif
+    if (failed) {
+        throw std::system_error(getSocketErrorCode(), getErrorCategory(), "fail to get socket timeout");
+    }
+    return timeout;
+}
+
 ssize_t Poll(struct pollfd* fds, int nfds, int timeout) noexcept {
 #if defined(_win_)
     return WSAPoll(fds, nfds, timeout);
@@ -310,6 +330,10 @@ SocketBase::~SocketBase() = default;
 
 void SocketBase::SetRecvTimeout(std::chrono::milliseconds /*timeout*/) {}
 
+std::chrono::milliseconds SocketBase::GetRecvTimeout() const {
+    return std::chrono::milliseconds(0);
+}
+
 
 SocketFactory::~SocketFactory() = default;
 
@@ -383,6 +407,10 @@ void Socket::SetTcpNoDelay(bool nodelay) noexcept {
 
 void Socket::SetRecvTimeout(std::chrono::milliseconds timeout) {
     SetTimeout(handle_, SO_RCVTIMEO, timeout);
+}
+
+std::chrono::milliseconds Socket::GetRecvTimeout() const {
+    return GetTimeout(handle_, SO_RCVTIMEO);
 }
 
 std::unique_ptr<InputStream> Socket::makeInputStream() const {

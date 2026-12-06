@@ -1988,7 +1988,7 @@ TEST(ResetConnectionEndpointTest, ReconnectsCurrentBeforeFailover) {
     EXPECT_EQ((std::vector<Endpoint>{secondary, primary}), adapter->ConnectRequests());
 }
 
-TEST(HandshakeTimeoutTest, FailsOverFromSilentServer) {
+TEST(HandshakeTimeoutTest, FailsOverFromServerThatStopsInHello) {
     using namespace std::chrono_literals;
 
     const int port = 19982;
@@ -2003,8 +2003,15 @@ TEST(HandshakeTimeoutTest, FailsOverFromSilentServer) {
     options.SetEndpoints({silent_endpoint, actual_endpoint});
     options.SetConnectionHandshakeTimeout(500ms);
 
-    auto result = std::async(std::launch::async, [&options] {
-        Client client(options);
+    // The Hello packet of the silent server stops in the server name: the packet type, a name length of 10, and 5 bytes.
+    const std::string partial_hello("\x00\x0A" "Click", 7);
+    NonSecureSocketFactory base_socket_factory;
+    auto socket_factory = std::make_unique<ScriptedSocketFactoryAdapter>(base_socket_factory,
+        std::vector<ScriptedSocketFactoryAdapter::Target>{{silent_endpoint, partial_hello}, {actual_endpoint}});
+    const auto connections = socket_factory->connections;
+
+    auto result = std::async(std::launch::async, [&options, &socket_factory] {
+        Client client(options, std::move(socket_factory));
         return CurrentEndpoint(client);
     });
     const bool returned = result.wait_for(10s) == std::future_status::ready;
@@ -2014,6 +2021,96 @@ TEST(HandshakeTimeoutTest, FailsOverFromSilentServer) {
     }
     ASSERT_TRUE(returned) << "the client still waits for the Hello packet of the silent server";
     EXPECT_EQ(actual_endpoint, result.get());
+
+    // The client connected to the silent server, read the partial Hello packet, and then its next receive timed out.
+    ASSERT_EQ(2u, connections->size());
+    EXPECT_EQ(partial_hello.size(), connections->at(0)->input_prefix_read);
+    EXPECT_EQ(std::vector<std::chrono::milliseconds>{500ms}, connections->at(0)->recv_timeouts);
+}
+
+TEST(HandshakeTimeoutTest, SetsReceiveTimeoutOnlyForHandshake) {
+    using namespace std::chrono_literals;
+    using Timeouts = std::vector<std::chrono::milliseconds>;
+
+    const Endpoint endpoint{LocalHostEndpoint.host, LocalHostEndpoint.port};
+    const std::vector<std::pair<ClientOptions, Timeouts>> cases = {
+        // The default handshake timeout is 10 s.
+        {ClientOptions(LocalHostEndpoint), Timeouts{10s, 0ms}},
+        {ClientOptions(LocalHostEndpoint).SetConnectionHandshakeTimeout(200ms), Timeouts{200ms, 0ms}},
+        {ClientOptions(LocalHostEndpoint).SetConnectionRecvTimeout(20s), Timeouts{10s, 20s}},
+        // The receive timeout is shorter than the handshake timeout, or there is no handshake timeout.
+        {ClientOptions(LocalHostEndpoint).SetConnectionRecvTimeout(500ms), Timeouts{}},
+        {ClientOptions(LocalHostEndpoint).SetConnectionHandshakeTimeout(0ms), Timeouts{}},
+    };
+
+    for (size_t i = 0; i < cases.size(); ++i) {
+        SCOPED_TRACE("case " + std::to_string(i));
+        NonSecureSocketFactory base_socket_factory;
+        auto socket_factory = std::make_unique<ScriptedSocketFactoryAdapter>(base_socket_factory,
+            std::vector<ScriptedSocketFactoryAdapter::Target>{{endpoint}});
+        const auto connections = socket_factory->connections;
+
+        Client client(cases[i].first, std::move(socket_factory));
+        ASSERT_EQ(1u, connections->size());
+        EXPECT_EQ(cases[i].second, connections->at(0)->recv_timeouts);
+    }
+}
+
+TEST(HandshakeTimeoutTest, KeepsReceiveTimeoutOfSocketFactory) {
+    using namespace std::chrono_literals;
+
+    // A socket factory that sets a receive timeout of 200 ms, while connection_recv_timeout is zero.
+    struct ShortRecvTimeoutSocketFactory : public NonSecureSocketFactory {
+        std::unique_ptr<Socket> doConnect(const NetworkAddress& address, const ClientOptions& opts) override {
+            return std::make_unique<Socket>(address, SocketTimeoutParams{opts.connection_connect_timeout, 200ms, 0ms});
+        }
+    };
+    Client client(LocalHostEndpoint, std::make_unique<ShortRecvTimeoutSocketFactory>());
+
+    // With interactive_delay (in microseconds) longer than the query, the server sends no packet while the query runs.
+    Query query("SELECT sleep(1)");
+    query.SetSetting("interactive_delay", QuerySettingsField{"10000000", QuerySettingsField::IMPORTANT});
+
+    EXPECT_THROW(client.Select(query), std::system_error);
+}
+
+TEST(HandshakeTimeoutTest, RetryDoesNotUseConnectionAfterFailedHandshake) {
+    using namespace std::chrono_literals;
+
+    const int port = 19983;
+    // The server accepts connections (through the listen backlog), but never sends data.
+    LocalTcpServer silent_server(port);
+    silent_server.start();
+
+    const Endpoint silent_endpoint{"127.0.0.1", static_cast<uint16_t>(port)};
+    const Endpoint actual_endpoint{LocalHostEndpoint.host, LocalHostEndpoint.port};
+    const Endpoint primary{"primary.invalid", 9000};
+    const Endpoint secondary{"secondary.invalid", 9000};
+    ClientOptions options(LocalHostEndpoint);
+    options.SetHost("");
+    options.SetEndpoints({primary, secondary});
+    options.SetPingBeforeQuery(true);
+    options.SetSendRetries(2);
+    options.SetRetryTimeout(0s);
+    options.SetConnectionHandshakeTimeout(200ms);
+
+    // The retry on the current endpoint goes to the silent server, so its handshake times out.
+    NonSecureSocketFactory base_socket_factory;
+    auto socket_factory = std::make_unique<ScriptedSocketFactoryAdapter>(base_socket_factory,
+        std::vector<ScriptedSocketFactoryAdapter::Target>{{actual_endpoint}, {silent_endpoint}, {actual_endpoint}});
+    auto * const adapter = socket_factory.get();
+    Client client(options, std::move(socket_factory));
+
+    // The ping before the query fails.
+    adapter->FailNextWrite();
+    size_t rows = 0;
+    client.Select("SELECT 1", [&rows](const Block& block) { rows += block.GetRowCount(); });
+
+    EXPECT_EQ(1u, rows);
+    EXPECT_EQ((std::vector<Endpoint>{primary, primary, secondary}), adapter->connect_requests);
+    // The client sent only its Hello packet to the silent server. A ping after it could read a late Hello packet.
+    ASSERT_EQ(3u, adapter->connections->size());
+    EXPECT_EQ(1u, adapter->connections->at(1)->flushes);
 }
 
 TEST(HandshakeTimeoutTest, DoesNotApplyAfterHandshake) {

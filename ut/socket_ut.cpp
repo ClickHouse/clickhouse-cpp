@@ -6,6 +6,8 @@
 #include <clickhouse/exceptions.h>
 #include <gtest/gtest.h>
 
+#include "test_socket_factory_adapters.h"
+
 #include <cerrno>
 #include <chrono>
 #include <future>
@@ -96,8 +98,15 @@ TEST(Socketcase, ClientHandshakeTimesOutWithSilentServer) {
 
     for (size_t i = 0; i < cases.size(); ++i) {
         SCOPED_TRACE("case " + std::to_string(i));
+        NonSecureSocketFactory base_socket_factory;
+        auto socket_factory = std::make_unique<ScriptedSocketFactoryAdapter>(base_socket_factory,
+            std::vector<ScriptedSocketFactoryAdapter::Target>{{Endpoint{"127.0.0.1", static_cast<uint16_t>(port)}}});
+        const auto connections = socket_factory->connections;
+
         const auto start = Clock::now();
-        auto result = std::async(std::launch::async, [&options = cases[i]] { Client client(options); });
+        auto result = std::async(std::launch::async, [&options = cases[i], &socket_factory] {
+            Client client(options, std::move(socket_factory));
+        });
         const bool returned = result.wait_for(10s) == std::future_status::ready;
         if (!returned) {
             // Closing the listening socket resets the connection, so that the client returns.
@@ -106,6 +115,8 @@ TEST(Socketcase, ClientHandshakeTimesOutWithSilentServer) {
         ASSERT_TRUE(returned) << "the client still waits for the Hello packet";
         EXPECT_LT(Clock::now() - start, 5s);
         EXPECT_THROW(result.get(), std::system_error);
+        // The connection was established: the error is the receive timeout, not a refused connection.
+        EXPECT_EQ(1u, connections->size());
     }
 }
 

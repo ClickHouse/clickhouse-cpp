@@ -612,10 +612,8 @@ void Client::Impl::Ping() {
 
 namespace {
 
-/// The shorter of connection_handshake_timeout and connection_recv_timeout. Zero means no timeout.
-std::chrono::milliseconds HandshakeRecvTimeout(const ClientOptions& options) {
-    const auto handshake_timeout = options.connection_handshake_timeout;
-    const auto recv_timeout = options.connection_recv_timeout;
+/// The shorter of the two timeouts. Zero means no timeout.
+std::chrono::milliseconds HandshakeRecvTimeout(std::chrono::milliseconds handshake_timeout, std::chrono::milliseconds recv_timeout) {
     if (handshake_timeout.count() <= 0) {
         return recv_timeout;
     }
@@ -632,8 +630,10 @@ void Client::Impl::ResetConnection() {
     state_ = State::Idle;
 
     // Without a receive timeout, a server that stops sending in the middle of its Hello packet blocks the client forever.
-    const auto handshake_recv_timeout = HandshakeRecvTimeout(options_);
-    const bool use_handshake_timeout = handshake_recv_timeout != options_.connection_recv_timeout;
+    // Read the timeout from the socket: a custom socket factory can set one that is not connection_recv_timeout.
+    const auto recv_timeout = socket_->GetRecvTimeout();
+    const auto handshake_recv_timeout = HandshakeRecvTimeout(options_.connection_handshake_timeout, recv_timeout);
+    const bool use_handshake_timeout = handshake_recv_timeout != recv_timeout;
     if (use_handshake_timeout) {
         socket_->SetRecvTimeout(handshake_recv_timeout);
     }
@@ -643,7 +643,7 @@ void Client::Impl::ResetConnection() {
     }
 
     if (use_handshake_timeout) {
-        socket_->SetRecvTimeout(options_.connection_recv_timeout);
+        socket_->SetRecvTimeout(recv_timeout);
     }
 }
 
@@ -1284,28 +1284,34 @@ bool Client::Impl::ReceiveHello() {
 
 void Client::Impl::RetryGuard(std::function<void()> func) {
 
+    // False after a failed ResetConnection(). Then the connection did not complete its handshake (a late Hello packet
+    // would be read as the answer to func()), or it is the connection on which func() failed.
+    bool connected = true;
     for (unsigned int i = 1; ; ++i) {
-        try {
-            func();
-            return;
-        } catch (const std::system_error&) {
-            // if send_retries == 0 do not try anymore, throw right away
-            if (options_.send_retries == 0) {
-                throw;
-            }
-
-            // If `send_retries` attempts failed, try other endpoints
-            if (i >= options_.send_retries) {
-                break;
-            }
-
-            // otherwise sleep and try again
+        if (connected) {
             try {
-                socket_factory_->sleepFor(options_.retry_timeout);
-                ResetConnection();
+                func();
+                return;
             } catch (const std::system_error&) {
+                // if send_retries == 0 do not try anymore, throw right away
+                if (options_.send_retries == 0) {
+                    throw;
+                }
             }
+        }
 
+        // If `send_retries` attempts failed, try other endpoints
+        if (i >= options_.send_retries) {
+            break;
+        }
+
+        // otherwise sleep and try again
+        try {
+            socket_factory_->sleepFor(options_.retry_timeout);
+            ResetConnection();
+            connected = true;
+        } catch (const std::system_error&) {
+            connected = false;
         }
     }
 

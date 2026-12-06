@@ -54,6 +54,7 @@ cc_test(
         "main.cpp",
         "tcp_server.cpp",
         "tcp_server.h",
+        "test_socket_factory_adapters.h",
         "utils.cpp",
         "utils.h",
         "utils_comparison.h",

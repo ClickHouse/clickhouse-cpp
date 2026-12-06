@@ -123,10 +123,12 @@ struct ClientOptions {
     DECLARE_FIELD(connection_send_timeout, std::chrono::milliseconds, SetConnectionSendTimeout, std::chrono::milliseconds(0));
 
     /** Receive timeout during the handshake (the exchange of Hello packets after the connection is established).
-     *  The timeout applies to each receive operation, like connection_recv_timeout. The handshake uses the shorter of the two
-     *  timeouts. If the timeout is set to zero, the handshake uses connection_recv_timeout only.
-     *  After the handshake, the client sets connection_recv_timeout again.
-     *  With a custom SocketFactory, the timeout has an effect only if its sockets override SocketBase::SetRecvTimeout().
+     *  The timeout applies to each receive operation, like connection_recv_timeout. The handshake uses the shorter of this
+     *  timeout and the receive timeout of the socket (connection_recv_timeout, if the socket factory does not set another).
+     *  If the timeout is set to zero, the handshake uses the receive timeout of the socket only.
+     *  After the handshake, the client sets the receive timeout of the socket back to its earlier value.
+     *  With a custom SocketFactory, the timeout has an effect only if its sockets override SocketBase::SetRecvTimeout()
+     *  and SocketBase::GetRecvTimeout().
      */
     DECLARE_FIELD(connection_handshake_timeout, std::chrono::milliseconds, SetConnectionHandshakeTimeout, std::chrono::seconds(10));
 
