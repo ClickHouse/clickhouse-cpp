@@ -745,6 +745,11 @@ bool Client::Impl::Handshake() {
 }
 
 DecodedPacket Client::Impl::ReceivePacket(uint64_t* server_packet) {
+    if (!input_) {
+        // A client call from a callback closed the connection.
+        throw ValidationError("connection was closed during the operation");
+    }
+
     uint64_t packet_type = 0;
 
     if (!WireFormat::ReadVarint64(*input_, &packet_type)) {
@@ -978,9 +983,10 @@ bool Client::Impl::ReceiveData(Block & block) {
 
     if (events_) {
         events_->OnData(block);
-        if (!events_->OnDataCancelable(block)) {
-            SendCancel();
-        }
+    }
+    // A client call from OnData() can end the operation.
+    if (events_ && !events_->OnDataCancelable(block)) {
+        SendCancel();
     }
 
     return true;
@@ -1099,6 +1105,11 @@ bool Client::Impl::ReceiveProfileEvents(Block & block) {
 }
 
 void Client::Impl::SendCancel() {
+    if (!output_) {
+        // A client call from a callback closed the connection.
+        throw ValidationError("connection was closed during the operation");
+    }
+
     WireFormat::WriteUInt64(*output_, ClientCodes::Cancel);
     output_->Flush();
 }

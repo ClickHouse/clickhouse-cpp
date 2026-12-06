@@ -255,7 +255,9 @@ using ExternalTables = std::vector<ExternalTable>;
  * also true when the exception callback of the query throws. But if the server
  * exception has nested exceptions, which the client does not read, the client
  * closes the connection. Current ClickHouse servers do not send nested
- * exceptions.
+ * exceptions. After some errors, the server itself closes the connection (for
+ * example, when it cannot parse the data of an insert). Then the next operation
+ * fails, and the operation after it opens a new connection.
  */
 class Client {
 public:

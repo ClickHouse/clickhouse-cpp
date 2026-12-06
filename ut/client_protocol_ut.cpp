@@ -585,6 +585,77 @@ TEST(ClientProtocol, PingWithUnexpectedPacketClosesConnection) {
         [](Client& client) { client.Ping(); });
 }
 
+TEST(ClientProtocol, NestedServerExceptionWithClientCallFromCallbackClosesConnection) {
+    ExpectFailureClosesConnection<ServerException>(
+        Concat({kServerHello, NestedExceptionPacket(), DataPacket(1), kEndOfStreamPacket}),
+        [](Client& client) {
+            Query query("SELECT x");
+            query.OnException([&client](const Exception&) {
+                try {
+                    client.NextBlock();
+                } catch (...) {
+                }
+            });
+            client.Select(query);
+        });
+}
+
+TEST(ClientProtocol, ClientCallFromCallbackThatEndsOperationGivesError) {
+    // A client call from a callback ends the operation and its error is
+    // ignored. The operation must then fail with an error, and the next
+    // query must get its data from a new connection.
+    const std::vector<uint8_t> corrupt_hello = {
+        0x00,                         // packet type: ServerCodes::Hello (varint)
+        0xFF, 0xFF, 0xFF, 0xFF, 0x0F, // server-name string length = 0xFFFFFFFF (varint),
+                                      // exceeds the 0x00FFFFFF limit in WireFormat::ReadString
+    };
+    const auto check = [](std::vector<std::vector<uint8_t>> scripts, auto set_callback) {
+        ConnectionCounters connections;
+        const size_t expected_connections = scripts.size();
+        scripts.push_back(Concat({kServerHello, DataPacket(2), kEndOfStreamPacket}));
+        Client client(ScriptedClientOptions(),
+                      std::make_unique<CountingSocketFactory>(std::move(scripts), connections));
+
+        Query query("SELECT x");
+        set_callback(client, query);
+        EXPECT_THROW(client.Select(query), ValidationError);
+        EXPECT_FALSE(client.IsSelecting());
+
+        EXPECT_EQ(SelectX(client), std::vector<uint8_t>{2});
+        EXPECT_EQ(connections.opened, expected_connections + 1);
+    };
+    const auto reset_connection = [](Client& client) {
+        try {
+            client.ResetConnection();
+        } catch (...) {
+        }
+    };
+
+    // The callback closes the connection, and the operation reads more.
+    check({Concat({kServerHello, kProgressPacket, DataPacket(1), kEndOfStreamPacket}), corrupt_hello},
+          [reset_connection](Client& client, Query& query) {
+              query.OnProgress([&client, reset_connection](const Progress&) { reset_connection(client); });
+          });
+    // The callback closes the connection, and the operation sends Cancel.
+    check({Concat({kServerHello, DataPacket(1), kEndOfStreamPacket}), corrupt_hello},
+          [reset_connection](Client& client, Query& query) {
+              query.OnDataCancelable([&client, reset_connection](const Block&) {
+                  reset_connection(client);
+                  return false;
+              });
+          });
+    // The callback ends the operation with a failed NextBlock().
+    check({Concat({kServerHello, DataPacket(1), kCorruptProgressPacket})},
+          [](Client& client, Query& query) {
+              query.OnData([&client](const Block&) {
+                  try {
+                      client.NextBlock();
+                  } catch (...) {
+                  }
+              });
+          });
+}
+
 TEST(ClientProtocol, PartlySentQueryClosesConnection) {
     // A server at revision 50000 does not support query settings. The client
     // finds this when it has already written a part of the query.
