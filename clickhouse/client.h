@@ -129,8 +129,10 @@ struct ClientOptions {
      *  After the handshake, the client sets the receive timeout of the socket back to its earlier value.
      *  With a custom SocketFactory, the timeout has an effect only if its sockets override SocketBase::SetRecvTimeout()
      *  and SocketBase::GetRecvTimeout().
+     *  The default (5 minutes) gives enough time to an idle ClickHouse Cloud service, which wakes up when a client connects
+     *  and sends its Hello packet after that. For a faster failover to the next endpoint, set a shorter timeout.
      */
-    DECLARE_FIELD(connection_handshake_timeout, std::chrono::milliseconds, SetConnectionHandshakeTimeout, std::chrono::seconds(10));
+    DECLARE_FIELD(connection_handshake_timeout, std::chrono::milliseconds, SetConnectionHandshakeTimeout, std::chrono::minutes(5));
 
     /** It helps to ease migration of the old codebases, which can't afford to switch
     * to using ColumnLowCardinalityT or ColumnLowCardinality directly,

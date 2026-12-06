@@ -2034,10 +2034,10 @@ TEST(HandshakeTimeoutTest, SetsReceiveTimeoutOnlyForHandshake) {
 
     const Endpoint endpoint{LocalHostEndpoint.host, LocalHostEndpoint.port};
     const std::vector<std::pair<ClientOptions, Timeouts>> cases = {
-        // The default handshake timeout is 10 s.
-        {ClientOptions(LocalHostEndpoint), Timeouts{10s, 0ms}},
+        // The default handshake timeout is 5 minutes.
+        {ClientOptions(LocalHostEndpoint), Timeouts{5min, 0ms}},
         {ClientOptions(LocalHostEndpoint).SetConnectionHandshakeTimeout(200ms), Timeouts{200ms, 0ms}},
-        {ClientOptions(LocalHostEndpoint).SetConnectionRecvTimeout(20s), Timeouts{10s, 20s}},
+        {ClientOptions(LocalHostEndpoint).SetConnectionRecvTimeout(10min), Timeouts{5min, 10min}},
         // The receive timeout is shorter than the handshake timeout, or there is no handshake timeout.
         {ClientOptions(LocalHostEndpoint).SetConnectionRecvTimeout(500ms), Timeouts{}},
         {ClientOptions(LocalHostEndpoint).SetConnectionHandshakeTimeout(0ms), Timeouts{}},
@@ -2058,59 +2058,100 @@ TEST(HandshakeTimeoutTest, SetsReceiveTimeoutOnlyForHandshake) {
 
 TEST(HandshakeTimeoutTest, KeepsReceiveTimeoutOfSocketFactory) {
     using namespace std::chrono_literals;
+    using Timeouts = std::vector<std::chrono::milliseconds>;
 
-    // A socket factory that sets a receive timeout of 200 ms, while connection_recv_timeout is zero.
-    struct ShortRecvTimeoutSocketFactory : public NonSecureSocketFactory {
+    // A socket factory that sets a receive timeout of its own, while connection_recv_timeout is zero.
+    struct FixedRecvTimeoutSocketFactory : public NonSecureSocketFactory {
+        explicit FixedRecvTimeoutSocketFactory(std::chrono::milliseconds timeout)
+            : recv_timeout(timeout)
+        {}
+
         std::unique_ptr<Socket> doConnect(const NetworkAddress& address, const ClientOptions& opts) override {
-            return std::make_unique<Socket>(address, SocketTimeoutParams{opts.connection_connect_timeout, 200ms, 0ms});
+            return std::make_unique<Socket>(address,
+                SocketTimeoutParams{opts.connection_connect_timeout, recv_timeout, opts.connection_send_timeout});
         }
+
+        std::chrono::milliseconds recv_timeout;
     };
-    Client client(LocalHostEndpoint, std::make_unique<ShortRecvTimeoutSocketFactory>());
 
-    // With interactive_delay (in microseconds) longer than the query, the server sends no packet while the query runs.
-    Query query("SELECT sleep(1)");
-    query.SetSetting("interactive_delay", QuerySettingsField{"10000000", QuerySettingsField::IMPORTANT});
+    {
+        SCOPED_TRACE("the timeout of the factory is shorter than the handshake timeout");
+        Client client(LocalHostEndpoint, std::make_unique<FixedRecvTimeoutSocketFactory>(200ms));
 
-    EXPECT_THROW(client.Select(query), std::system_error);
+        // With interactive_delay (in microseconds) longer than the query, the server sends no packet while the query runs.
+        Query query("SELECT sleep(1)");
+        query.SetSetting("interactive_delay", QuerySettingsField{"10000000", QuerySettingsField::IMPORTANT});
+        EXPECT_THROW(client.Select(query), std::system_error);
+    }
+    {
+        SCOPED_TRACE("the timeout of the factory is longer than the handshake timeout");
+        FixedRecvTimeoutSocketFactory base_socket_factory(20s);
+        auto socket_factory = std::make_unique<ScriptedSocketFactoryAdapter>(base_socket_factory,
+            std::vector<ScriptedSocketFactoryAdapter::Target>{{Endpoint{LocalHostEndpoint.host, LocalHostEndpoint.port}}});
+        const auto connections = socket_factory->connections;
+
+        Client client(ClientOptions(LocalHostEndpoint).SetConnectionHandshakeTimeout(200ms), std::move(socket_factory));
+        ASSERT_EQ(1u, connections->size());
+        EXPECT_EQ((Timeouts{200ms, 20s}), connections->at(0)->recv_timeouts);
+    }
 }
 
 TEST(HandshakeTimeoutTest, RetryDoesNotUseConnectionAfterFailedHandshake) {
     using namespace std::chrono_literals;
 
     const int port = 19983;
-    // The server accepts connections (through the listen backlog), but never sends data.
-    LocalTcpServer silent_server(port);
-    silent_server.start();
-
     const Endpoint silent_endpoint{"127.0.0.1", static_cast<uint16_t>(port)};
     const Endpoint actual_endpoint{LocalHostEndpoint.host, LocalHostEndpoint.port};
     const Endpoint primary{"primary.invalid", 9000};
     const Endpoint secondary{"secondary.invalid", 9000};
-    ClientOptions options(LocalHostEndpoint);
-    options.SetHost("");
-    options.SetEndpoints({primary, secondary});
-    options.SetPingBeforeQuery(true);
-    options.SetSendRetries(2);
-    options.SetRetryTimeout(0s);
-    options.SetConnectionHandshakeTimeout(200ms);
 
-    // The retry on the current endpoint goes to the silent server, so its handshake times out.
-    NonSecureSocketFactory base_socket_factory;
-    auto socket_factory = std::make_unique<ScriptedSocketFactoryAdapter>(base_socket_factory,
-        std::vector<ScriptedSocketFactoryAdapter::Target>{{actual_endpoint}, {silent_endpoint}, {actual_endpoint}});
-    auto * const adapter = socket_factory.get();
-    Client client(options, std::move(socket_factory));
+    // The first retry on the current endpoint goes to the silent server, so its handshake times out. With 2 attempts,
+    // the client then goes to the next endpoint; with 3 attempts, it connects to the current endpoint again.
+    const std::vector<std::pair<unsigned int, std::vector<Endpoint>>> cases = {
+        {2, {primary, primary, secondary}},
+        {3, {primary, primary, primary}},
+    };
 
-    // The ping before the query fails.
-    adapter->FailNextWrite();
-    size_t rows = 0;
-    client.Select("SELECT 1", [&rows](const Block& block) { rows += block.GetRowCount(); });
+    for (const auto & [send_retries, connect_requests] : cases) {
+        SCOPED_TRACE("send_retries " + std::to_string(send_retries));
+        // The server accepts connections (through the listen backlog), but never sends data.
+        LocalTcpServer silent_server(port);
+        silent_server.start();
 
-    EXPECT_EQ(1u, rows);
-    EXPECT_EQ((std::vector<Endpoint>{primary, primary, secondary}), adapter->connect_requests);
-    // The client sent only its Hello packet to the silent server. A ping after it could read a late Hello packet.
-    ASSERT_EQ(3u, adapter->connections->size());
-    EXPECT_EQ(1u, adapter->connections->at(1)->flushes);
+        ClientOptions options(LocalHostEndpoint);
+        options.SetHost("");
+        options.SetEndpoints({primary, secondary});
+        options.SetPingBeforeQuery(true);
+        options.SetSendRetries(send_retries);
+        options.SetRetryTimeout(0s);
+        options.SetConnectionHandshakeTimeout(200ms);
+
+        NonSecureSocketFactory base_socket_factory;
+        auto socket_factory = std::make_unique<ScriptedSocketFactoryAdapter>(base_socket_factory,
+            std::vector<ScriptedSocketFactoryAdapter::Target>{{actual_endpoint}, {silent_endpoint}, {actual_endpoint}});
+        auto * const adapter = socket_factory.get();
+        Client client(options, std::move(socket_factory));
+
+        // The ping before the query fails.
+        adapter->FailNextWrite();
+        size_t rows = 0;
+        auto result = std::async(std::launch::async, [&client, &rows] {
+            client.Select("SELECT 1", [&rows](const Block& block) { rows += block.GetRowCount(); });
+        });
+        const bool returned = result.wait_for(10s) == std::future_status::ready;
+        if (!returned) {
+            // Closing the listening socket resets the connection, so that the client returns.
+            silent_server.stop();
+        }
+        ASSERT_TRUE(returned) << "the client still waits for the Hello packet of the silent server";
+        result.get();
+
+        EXPECT_EQ(1u, rows);
+        EXPECT_EQ(connect_requests, adapter->connect_requests);
+        // The client sent only its Hello packet to the silent server. A ping after it could read a late Hello packet.
+        ASSERT_EQ(3u, adapter->connections->size());
+        EXPECT_EQ(1u, adapter->connections->at(1)->flushes);
+    }
 }
 
 TEST(HandshakeTimeoutTest, DoesNotApplyAfterHandshake) {
