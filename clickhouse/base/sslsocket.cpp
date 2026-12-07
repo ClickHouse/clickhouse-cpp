@@ -244,7 +244,8 @@ SSLSocket::SSLSocket(const NetworkAddress& addr, const SocketTimeoutParams& time
     std::unique_ptr<ASN1_OCTET_STRING, decltype(&ASN1_OCTET_STRING_free)> ip_addr(a2i_IPADDRESS(tls_host_name.c_str()), &ASN1_OCTET_STRING_free);
 
     HANDLE_SSL_ERROR(ssl, SSL_set_fd(ssl, static_cast<int>(handle_)));
-    if (ssl_params.use_SNI)
+    // RFC 6066 section 3: the server name in SNI is a DNS host name, never an IP address.
+    if (ssl_params.use_SNI && !ip_addr)
         HANDLE_SSL_ERROR(ssl, SSL_set_tlsext_host_name(ssl, tls_host_name.c_str()));
 
     if (ssl_params.host_flags != -1)
