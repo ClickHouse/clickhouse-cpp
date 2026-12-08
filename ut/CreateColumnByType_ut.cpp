@@ -68,6 +68,7 @@ INSTANTIATE_TEST_SUITE_P(Decimal, CreateColumnByDecimalShortForm, ::testing::Val
     std::make_tuple("Decimal(18)", "Decimal(18,0)"),
     std::make_tuple("Decimal(38)", "Decimal(38,0)"),
     std::make_tuple("Decimal", "Decimal(10,0)"),
+    std::make_tuple("Decimal()", "Decimal(10,0)"),
     std::make_tuple("Nullable(Decimal(9))", "Nullable(Decimal(9,0))"),
     std::make_tuple("Array(Decimal)", "Array(Decimal(10,0))"),
     std::make_tuple("Tuple(Decimal(9), Int8)", "Tuple(Decimal(9,0), Int8)"),
