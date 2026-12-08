@@ -330,6 +330,7 @@ bool TypeParser::Parse(TypeAst* type) {
     open_elements_.push(type_);
 
     size_t processed_tokens = 0;
+    Token::Type previous_token = Token::Invalid;
     do {
         const Token & token = NextToken();
         switch (token.type) {
@@ -345,8 +346,10 @@ bool TypeParser::Parse(TypeAst* type) {
             }
             case Token::QuotedIdentifier:
             case Token::Name:
-                if (!type_->name.empty() && token.type == Token::Name && IsMultiWordAliasPart(type_->name, token.value)) {
+                if (!type_->name.empty() && token.type == Token::Name && previous_token == Token::Name
+                        && IsMultiWordAliasPart(type_->name, token.value)) {
                     // A word of an alias with several words, e.g. "UNSIGNED" in "INT UNSIGNED".
+                    // A quoted identifier is a field name, never the start of an alias.
                     type_->name += ' ';
                     type_->name += token.value.to_string();
                 } else {
@@ -407,6 +410,7 @@ bool TypeParser::Parse(TypeAst* type) {
             case Token::Invalid:
                 return false;
         }
+        previous_token = token.type;
         ++processed_tokens;
     } while (true);
 }

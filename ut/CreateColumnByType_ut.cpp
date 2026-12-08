@@ -135,7 +135,10 @@ INSTANTIATE_TEST_SUITE_P(Nested, CreateColumnByTypeNameAlias, ::testing::Values(
     std::make_tuple("LowCardinality(TEXT)", "LowCardinality(String)"),
     std::make_tuple("Tuple(BIGINT, TEXT)", "Tuple(Int64, String)"),
     std::make_tuple("Tuple(a INT UNSIGNED, b DOUBLE PRECISION)", "Tuple(a UInt32, b Float64)"),
-    std::make_tuple("Tuple(bigint BIGINT, text TEXT)", "Tuple(bigint Int64, text String)")
+    std::make_tuple("Tuple(bigint BIGINT, text TEXT)", "Tuple(bigint Int64, text String)"),
+    // A quoted field name is not the first word of a multi-word alias.
+    std::make_tuple("Tuple(`int` UNSIGNED)", "Tuple(int UInt64)"),
+    std::make_tuple("Tuple(`INT` SIGNED, `bigint` UNSIGNED)", "Tuple(INT Int64, bigint UInt64)")
 ));
 
 TEST(CreateColumnByType, TypeNameAliasUnknownNames) {
