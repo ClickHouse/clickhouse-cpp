@@ -193,6 +193,12 @@ clickhouse::SSLParams GetSSLParams(const clickhouse::ClientOptions& opts) {
     };
 }
 
+// inet_pton, not a2i_IPADDRESS: OpenSSL 1.0.2 and early 1.1.1 also read "192.0.2.1.example.com" as an IPv4 address.
+bool isIPAddress(const std::string & host) {
+    in6_addr address;
+    return inet_pton(AF_INET, host.c_str(), &address) == 1 || inet_pton(AF_INET6, host.c_str(), &address) == 1;
+}
+
 }
 
 namespace clickhouse {
@@ -241,11 +247,9 @@ SSLSocket::SSLSocket(const NetworkAddress& addr, const SocketTimeoutParams& time
         ? ssl_params.server_host_name
         : addr.Host();
 
-    std::unique_ptr<ASN1_OCTET_STRING, decltype(&ASN1_OCTET_STRING_free)> ip_addr(a2i_IPADDRESS(tls_host_name.c_str()), &ASN1_OCTET_STRING_free);
-
     HANDLE_SSL_ERROR(ssl, SSL_set_fd(ssl, static_cast<int>(handle_)));
     // RFC 6066 section 3: the server name in SNI is a DNS host name, never an IP address.
-    if (ssl_params.use_SNI && !ip_addr)
+    if (ssl_params.use_SNI && !isIPAddress(tls_host_name))
         HANDLE_SSL_ERROR(ssl, SSL_set_tlsext_host_name(ssl, tls_host_name.c_str()));
 
     if (ssl_params.host_flags != -1)

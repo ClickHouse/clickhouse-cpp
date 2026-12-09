@@ -231,6 +231,19 @@ TEST(SSLSocketSNI, ServerHostNameOverridesTheAddress) {
     EXPECT_EQ(std::optional<std::string>("clickhouse.example.com"), ParseSNI(CaptureClientHello("127.0.0.1", params)));
 }
 
+TEST(SSLSocketSNI, HostNameStartingWithAnIPAddressIsSentAsServerName) {
+    SSLParams params{};
+    params.server_host_name = "192.0.2.1.example.com";
+    EXPECT_EQ(std::optional<std::string>("192.0.2.1.example.com"), ParseSNI(CaptureClientHello("127.0.0.1", params)));
+}
+
+TEST(SSLSocketSNI, IPv6AddressServerHostNameIsNotSentAsServerName) {
+    SSLParams params{};
+    params.server_host_name = "2001:db8::1";
+    const auto sni = ParseSNI(CaptureClientHello("127.0.0.1", params));
+    EXPECT_FALSE(sni.has_value()) << "SNI: " << sni.value_or("");
+}
+
 TEST(SSLSocketSNI, IPAddressServerHostNameIsNotSentAsServerName) {
     SSLParams params{};
     params.server_host_name = "192.0.2.1";
