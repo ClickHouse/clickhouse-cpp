@@ -6,8 +6,8 @@
 #   # <test>  # [<id>]                known failure of group <id> (see the end
 #                                     of this file); it does not run
 #
-# Running: 10004.
-# Known failures: 981 in 23 groups.
+# Running: 9999.
+# Known failures: 986 in 23 groups.
 
 00001_select_1
 00002_system_numbers
@@ -588,7 +588,6 @@
 00700_decimal_null
 00700_decimal_with_default_precision_and_scale
 00700_to_decimal_or_something
-00700_to_decimal_or_something_1
 00701_context_use_after_free
 00701_join_default_strictness
 00702_join_on_dups
@@ -2089,7 +2088,6 @@
 01802_toDateTime64_large_values
 01803_const_nullable_map
 01803_untuple_subquery
-01804_dictionary_decimal256_type
 01804_uniq_up_to_ubsan
 01809_inactive_parts_to_delay_throw_insert
 01811_datename
@@ -2624,7 +2622,6 @@
 02282_array_distance
 02283_array_norm
 02285_hex_bin_support_more_types
-02286_convert_decimal_type
 02286_function_wyhash
 02286_quantile_tdigest_infinity
 02286_vertical_merges_missed_column
@@ -2950,7 +2947,6 @@
 02364_window_case
 02365_multisearch_random_tests
 02366_asof_optimize_predicate_bug_37813
-02366_decimal_agg_state_conversion
 02366_direct_dictionary_dict_has
 02366_explain_query_tree
 02366_kql_distinct
@@ -4537,7 +4533,6 @@
 03235_groupArray_string_consistency
 03236_create_query_ttl_where
 03236_squashing_high_memory
-03236_test_zero_field_decimal
 03237_create_table_select_as_with_recursive
 03237_get_subcolumn_low_cardinality_column
 03238_analyzer_unknown_function
@@ -10272,31 +10267,40 @@
 #-----------------------------------------------------------------------------
 # [decimal256-as-int128] client: SILENT DATA CORRUPTION. Decimal(P, S) with P > 38 (Decimal256) is read as 16-byte values
 #   The server sends 32 bytes per value; the client reads 16. OnData gets
-#   wrong values, then the stream is out of sync ("unimplemented <N>",
-#   "can't read packet type", a garbled column type, "unsupported custom
-#   serialization", or a fake ServerException code 0).
+#   wrong values, then the stream is out of sync: the client reads the next
+#   unread byte as a packet type. A 0 byte (a high byte of a value that is
+#   not negative) gives ProtocolError "unexpected hello packet from server",
+#   also after a correct value (SELECT toDecimal256(4, 0)). Other bytes give
+#   "unimplemented <N>", "can't read packet type", a garbled column type,
+#   "unsupported custom serialization", or a fake ServerException code 0.
 #   Reproduction:
 #     SELECT toDecimal256(number + 1, 2) AS d FROM numbers(3)
 #     -- OnData gets 1.00, 0.00, 2.00 (expected 1.00, 2.00, 3.00), then
-#     -- UnimplementedError "unimplemented 44"
+#     -- ProtocolError "unexpected hello packet from server"
 #     SELECT CAST([0.1, NULL] AS Array(Nullable(Decimal256(76))))
-#     -- [-0.0000...00154262283864711497..., NULL] and NO error
+#     -- OnData gets [-0.0000...00154262283864711497..., NULL], then the same
+#     -- ProtocolError
 #   Issue: not filed yet
-#   Tests: 25
+#   Tests: 30
 # 00700_decimal_round  # [decimal256-as-int128]
+# 00700_to_decimal_or_something_1  # [decimal256-as-int128]
 # 00758_array_reverse  # [decimal256-as-int128]
 # 00918_json_functions  # [decimal256-as-int128]
 # 01025_array_compact_generic  # [decimal256-as-int128]
 # 01440_big_int_exotic_casts  # [decimal256-as-int128]
 # 01721_dictionary_decimal_p_s  # [decimal256-as-int128]
+# 01804_dictionary_decimal256_type  # [decimal256-as-int128]
 # 01852_cast_operator_2  # [decimal256-as-int128]
 # 02155_binary_op_between_float_and_decimal  # [decimal256-as-int128]
+# 02286_convert_decimal_type  # [decimal256-as-int128]
+# 02366_decimal_agg_state_conversion  # [decimal256-as-int128]
 # 02410_to_decimal_or_default  # [decimal256-as-int128]
 # 02475_precise_decimal_arithmetics  # [decimal256-as-int128]
 # 02685_decimal256_various  # [decimal256-as-int128]
 # 02709_generate_random_valid_decimals_and_bools  # [decimal256-as-int128]
 # 02875_fix_column_decimal_serialization  # [decimal256-as-int128]
 # 03165_round_scale_as_column  # [decimal256-as-int128]
+# 03236_test_zero_field_decimal  # [decimal256-as-int128]
 # 03314_divide_decimal_short_circuit  # [decimal256-as-int128]
 # 04143_if_decimal_int_literal_jit  # [decimal256-as-int128]
 # 04859_quantile_interpolated_integer_boundary  # [decimal256-as-int128]
