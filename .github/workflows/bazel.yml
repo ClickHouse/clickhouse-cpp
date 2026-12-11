@@ -2,7 +2,8 @@ name: Bazel
 
 on:
   schedule:
-    - cron: '0 0 * * 1'
+    - cron: '37 2 * * *'
+  workflow_dispatch:
   push:
     branches: [ '*' ]
   pull_request:

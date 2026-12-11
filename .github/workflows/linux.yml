@@ -2,7 +2,8 @@ name: Linux
 
 on:
   schedule:
-    - cron: '0 0 * * 1'
+    - cron: '37 0 * * *'
+  workflow_dispatch:
   push:
     branches: [ '*' ]
   pull_request:
