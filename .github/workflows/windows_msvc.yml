@@ -2,7 +2,8 @@ name: Windows
 
 on:
   schedule:
-    - cron: '0 0 * * 1'
+    - cron: '37 1 * * *'
+  workflow_dispatch:
   push:
     branches: [ '*' ]
   pull_request:
