@@ -158,7 +158,8 @@ jobs:
           - '26.3'  # LTS
           - '26.8'  # LTS
           - '26.9'  # Stable
-          - '26.10' # Stable, latest stable
+          - '26.10' # Stable
+          - '26.11' # Stable, latest stable
           - 'head'  # nightly build of ClickHouse master
 
     runs-on: ubuntu-24.04
