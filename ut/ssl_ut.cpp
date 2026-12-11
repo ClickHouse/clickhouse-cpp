@@ -7,6 +7,15 @@
 
 #include <cerrno>
 #include <cstring>
+#include <optional>
+#include <thread>
+
+#if defined(_unix_)
+#   include <arpa/inet.h>
+#   include <netinet/in.h>
+#   include <sys/socket.h>
+#   include <unistd.h>
+#endif
 
 #include "connection_failed_client_test.h"
 #include "readonly_client_test.h"
@@ -141,6 +150,107 @@ TEST(SSLContext, MissingCAFileErrorNamesFileAndReason) {
         EXPECT_NE(what.find(std::strerror(ENOENT)), std::string::npos) << what;
     }
 }
+
+#if defined(_unix_)
+namespace {
+
+// Return the server name from the SNI extension of a TLS ClientHello record, if it has one.
+std::optional<std::string> ParseSNI(const std::string & record) {
+    size_t pos = 5 + 4 + 2 + 32; // record header, handshake header, version, random
+    auto u8 = [&](size_t at) { return static_cast<size_t>(static_cast<unsigned char>(record.at(at))); };
+    auto u16 = [&](size_t at) { return (u8(at) << 8) | u8(at + 1); };
+
+    pos += 1 + u8(pos);  // session id
+    pos += 2 + u16(pos); // cipher suites
+    pos += 1 + u8(pos);  // compression methods
+    const size_t extensions_end = pos + 2 + u16(pos);
+    pos += 2;
+    while (pos + 4 <= extensions_end) {
+        const size_t type = u16(pos);
+        const size_t size = u16(pos + 2);
+        if (type == 0) // server_name: list size (2), name type (1), name size (2), name
+            return record.substr(pos + 4 + 5, u16(pos + 4 + 3));
+        pos += 4 + size;
+    }
+    return std::nullopt;
+}
+
+// Connect an SSLSocket to a local listener that records the ClientHello and closes the connection.
+// The handshake always fails, so the caller only gets the bytes the client sent.
+std::string CaptureClientHello(const std::string & host, SSLParams params) {
+    const int listen_fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    EXPECT_GE(listen_fd, 0);
+
+    sockaddr_in local{};
+    local.sin_family = AF_INET;
+    local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    EXPECT_EQ(0, ::bind(listen_fd, reinterpret_cast<sockaddr *>(&local), sizeof(local)));
+    EXPECT_EQ(0, ::listen(listen_fd, 1));
+    const timeval accept_timeout{5, 0}; // do not hang if the client never connects
+    ::setsockopt(listen_fd, SOL_SOCKET, SO_RCVTIMEO, &accept_timeout, sizeof(accept_timeout));
+    socklen_t local_size = sizeof(local);
+    EXPECT_EQ(0, ::getsockname(listen_fd, reinterpret_cast<sockaddr *>(&local), &local_size));
+
+    std::string client_hello;
+    std::thread server([&] {
+        const int fd = ::accept(listen_fd, nullptr, nullptr);
+        if (fd < 0)
+            return;
+        char buffer[16384];
+        const auto size = ::recv(fd, buffer, sizeof(buffer), 0);
+        if (size > 0)
+            client_hello.assign(buffer, static_cast<size_t>(size));
+        ::close(fd);
+    });
+
+    params.use_SNI = true;
+    SSLContext context(params);
+    EXPECT_ANY_THROW(SSLSocket(NetworkAddress(host, std::to_string(ntohs(local.sin_port))),
+                               SocketTimeoutParams{}, params, context));
+
+    server.join();
+    ::close(listen_fd);
+    return client_hello;
+}
+
+} // namespace
+
+TEST(SSLSocketSNI, IPAddressHostIsNotSentAsServerName) {
+    // RFC 6066 section 3: the server name must be a DNS host name, never an IP literal.
+    const auto sni = ParseSNI(CaptureClientHello("127.0.0.1", SSLParams{}));
+    EXPECT_FALSE(sni.has_value()) << "SNI: " << sni.value_or("");
+}
+
+TEST(SSLSocketSNI, HostNameIsSentAsServerName) {
+    EXPECT_EQ(std::optional<std::string>("localhost"), ParseSNI(CaptureClientHello("localhost", SSLParams{})));
+}
+
+TEST(SSLSocketSNI, ServerHostNameOverridesTheAddress) {
+    SSLParams params{};
+    params.server_host_name = "clickhouse.example.com";
+    EXPECT_EQ(std::optional<std::string>("clickhouse.example.com"), ParseSNI(CaptureClientHello("127.0.0.1", params)));
+}
+
+TEST(SSLSocketSNI, HostNameStartingWithAnIPAddressIsSentAsServerName) {
+    SSLParams params{};
+    params.server_host_name = "192.0.2.1.example.com";
+    EXPECT_EQ(std::optional<std::string>("192.0.2.1.example.com"), ParseSNI(CaptureClientHello("127.0.0.1", params)));
+}
+
+TEST(SSLSocketSNI, IPv6AddressServerHostNameIsNotSentAsServerName) {
+    SSLParams params{};
+    params.server_host_name = "2001:db8::1";
+    const auto sni = ParseSNI(CaptureClientHello("127.0.0.1", params));
+    EXPECT_FALSE(sni.has_value()) << "SNI: " << sni.value_or("");
+}
+
+TEST(SSLSocketSNI, IPAddressServerHostNameIsNotSentAsServerName) {
+    SSLParams params{};
+    params.server_host_name = "192.0.2.1";
+    const auto sni = ParseSNI(CaptureClientHello("127.0.0.1", params));
+    EXPECT_FALSE(sni.has_value()) << "SNI: " << sni.value_or("");
+}
+#endif // _unix_
 
 //INSTANTIATE_TEST_SUITE_P(
 //    Remote_GH_API_TLS_WithStringConfig, ReadonlyClientTest,
