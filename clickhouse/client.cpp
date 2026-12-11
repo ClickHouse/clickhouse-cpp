@@ -475,6 +475,9 @@ std::string NameToQueryString(const std::string &input)
         if (c == '`') {
             //escape ` with ``
             output.append("``");
+        } else if (c == '\\') {
+            // Escape backslash with another backslash.
+            output.append("\\\\");
         } else {
             output.push_back(c);
         }
