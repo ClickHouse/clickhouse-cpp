@@ -51,6 +51,117 @@ INSTANTIATE_TEST_SUITE_P(InnerType, CreateColumnBySimpleAggregateFunctionType, :
     std::make_tuple("SimpleAggregateFunction(anyLast, Tuple(UInt64, String))", "Tuple(UInt64, String)")
 ));
 
+// The server accepts type aliases (BIGINT, TEXT, ...) and the case-insensitive type names in any letter case
+// (see system.data_type_families), so a column can be made from the type name of the table's own DDL.
+class CreateColumnByTypeNameAlias
+    : public ::testing::TestWithParam<std::tuple<const char* /*type*/, const char* /*expected type name*/>>
+{};
+
+TEST_P(CreateColumnByTypeNameAlias, CreateColumnByType) {
+    const auto & [type_name, expected_name] = GetParam();
+    const auto col = CreateColumnByType(type_name);
+    ASSERT_NE(nullptr, col) << "CreateColumnByType returned nullptr for " << type_name;
+    EXPECT_EQ(expected_name, col->GetType().GetName());
+}
+
+INSTANTIATE_TEST_SUITE_P(Alias, CreateColumnByTypeNameAlias, ::testing::Values(
+    std::make_tuple("BIGINT", "Int64"),
+    std::make_tuple("bigint", "Int64"),
+    std::make_tuple("TEXT", "String"),
+    std::make_tuple("VARCHAR(255)", "String"),
+    std::make_tuple("varchar(255)", "String"),
+    std::make_tuple("DOUBLE PRECISION", "Float64"),
+    std::make_tuple("double precision", "Float64"),
+    std::make_tuple("DOUBLE", "Float64"),
+    std::make_tuple("FLOAT", "Float32"),
+    std::make_tuple("INET4", "IPv4"),
+    std::make_tuple("INET6", "IPv6"),
+    std::make_tuple("TIMESTAMP", "DateTime"),
+    std::make_tuple("INT", "Int32"),
+    std::make_tuple("TINYINT", "Int8"),
+    std::make_tuple("BINARY(4)", "FixedString(4)"),
+    std::make_tuple("DEC(9, 2)", "Decimal(9,2)"),
+    std::make_tuple("NUMERIC(18, 4)", "Decimal(18,4)"),
+    std::make_tuple("CHARACTER LARGE OBJECT", "String"),
+    std::make_tuple("NATIONAL CHARACTER LARGE OBJECT", "String"),
+    std::make_tuple("national char varying", "String")
+));
+
+INSTANTIATE_TEST_SUITE_P(SignedUnsigned, CreateColumnByTypeNameAlias, ::testing::Values(
+    // SIGNED and UNSIGNED are aliases of their own and the last word of 14 multi-word aliases.
+    std::make_tuple("SIGNED", "Int64"),
+    std::make_tuple("UNSIGNED", "UInt64"),
+    std::make_tuple("INT SIGNED", "Int32"),
+    std::make_tuple("INT UNSIGNED", "UInt32"),
+    std::make_tuple("int unsigned", "UInt32"),
+    std::make_tuple("INT1 UNSIGNED", "UInt8"),
+    std::make_tuple("TINYINT UNSIGNED", "UInt8"),
+    std::make_tuple("TINYINT SIGNED", "Int8"),
+    std::make_tuple("SMALLINT UNSIGNED", "UInt16"),
+    std::make_tuple("SMALLINT SIGNED", "Int16"),
+    std::make_tuple("MEDIUMINT UNSIGNED", "UInt32"),
+    std::make_tuple("INTEGER UNSIGNED", "UInt32"),
+    std::make_tuple("BIGINT UNSIGNED", "UInt64"),
+    std::make_tuple("BIGINT SIGNED", "Int64")
+));
+
+INSTANTIATE_TEST_SUITE_P(LetterCase, CreateColumnByTypeNameAlias, ::testing::Values(
+    std::make_tuple("datetime", "DateTime"),
+    std::make_tuple("DATETIME", "DateTime"),
+    std::make_tuple("datetime('UTC')", "DateTime('UTC')"),
+    std::make_tuple("DATETIME64(3, 'UTC')", "DateTime64(3, 'UTC')"),
+    std::make_tuple("date", "Date"),
+    std::make_tuple("DATE", "Date"),
+    std::make_tuple("date32", "Date32"),
+    std::make_tuple("decimal(9, 2)", "Decimal(9,2)"),
+    std::make_tuple("DECIMAL32(2)", "Decimal(9,2)"),
+    std::make_tuple("decimal64(2)", "Decimal(18,2)"),
+    std::make_tuple("Decimal128(2)", "Decimal(38,2)"),
+    std::make_tuple("json", "JSON"),
+    std::make_tuple("time", "Time"),
+    std::make_tuple("TIME64(3)", "Time64(3)"),
+    std::make_tuple("ARRAY(Int8)", "Array(Int8)"),
+    std::make_tuple("array(array(INT))", "Array(Array(Int32))"),
+    std::make_tuple("MAP(String, Int8)", "Map(String, Int8)"),
+    std::make_tuple("ENUM8('a' = 1)", "Enum8('a' = 1)"),
+    std::make_tuple("enum16('a' = 1)", "Enum16('a' = 1)")
+));
+
+INSTANTIATE_TEST_SUITE_P(Nested, CreateColumnByTypeNameAlias, ::testing::Values(
+    std::make_tuple("Nullable(BIGINT)", "Nullable(Int64)"),
+    std::make_tuple("Nullable(INT UNSIGNED)", "Nullable(UInt32)"),
+    std::make_tuple("Array(TEXT)", "Array(String)"),
+    std::make_tuple("Map(TEXT, BIGINT)", "Map(String, Int64)"),
+    std::make_tuple("LowCardinality(TEXT)", "LowCardinality(String)"),
+    std::make_tuple("Tuple(BIGINT, TEXT)", "Tuple(Int64, String)"),
+    std::make_tuple("Tuple(a INT UNSIGNED, b DOUBLE PRECISION)", "Tuple(a UInt32, b Float64)"),
+    std::make_tuple("Tuple(bigint BIGINT, text TEXT)", "Tuple(bigint Int64, text String)"),
+    // A quoted field name is not the first word of a multi-word alias.
+    std::make_tuple("Tuple(`int` UNSIGNED)", "Tuple(int UInt64)"),
+    std::make_tuple("Tuple(`INT` SIGNED, `bigint` UNSIGNED)", "Tuple(INT Int64, bigint UInt64)")
+));
+
+TEST(CreateColumnByType, TypeNameAliasUnknownNames) {
+    // The server rejects these: only some type families are case-insensitive.
+    for (const char* name : {"int64", "INT64", "string", "STRING", "uuid", "ipv4", "float64", "fixedstring(3)",
+                             "NULLABLE(Int8)", "nullable(Int8)", "TUPLE(Int8)", "LOWCARDINALITY(String)",
+                             "DOUBLE PRECISION PRECISION", "BINARY LARGE", "NATIONAL"}) {
+        EXPECT_EQ(nullptr, CreateColumnByType(name)) << name;
+    }
+}
+
+TEST(CreateColumnByType, BoolAlias) {
+    for (const char* name : {"BOOLEAN", "boolean", "BOOL", "bool", "Bool"}) {
+        const auto col = CreateColumnByType(name);
+        ASSERT_NE(nullptr, col) << name;
+#if CH_MAP_BOOL_TO_UINT8
+        EXPECT_EQ(Type::UInt8, col->GetType().GetCode()) << name;
+#else
+        EXPECT_EQ(Type::Bool, col->GetType().GetCode()) << name;
+#endif
+    }
+}
+
 TEST(CreateColumnByType, UnmatchedBrackets) {
     // When type string has unmatched brackets, CreateColumnByType must return nullptr.
     ASSERT_EQ(nullptr, CreateColumnByType("FixedString(10"));
