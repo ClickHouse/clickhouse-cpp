@@ -252,17 +252,7 @@ static ColumnRef CreateColumnFromAst(const TypeAst& ast, CreateColumnByTypeSetti
                     case Type::FixedString:
                         return std::make_shared<ColumnLowCardinality>(CreateColumnFromAst(nested, settings));
                     case Type::Nullable:
-                        // Nullable needs its own case (it can't reuse the generic CreateColumnFromAst
-                        // path above) for two reasons:
-                        //   1. Constructor overload: ColumnLowCardinality has a dedicated
-                        //      ColumnLowCardinality(shared_ptr<ColumnNullable>) ctor that seeds the
-                        //      special NULL item at dictionary index 0 (via AppendNullItem()). We must
-                        //      pass a statically-typed shared_ptr<ColumnNullable> so that overload is
-                        //      selected; passing a ColumnRef would statically bind to the generic
-                        //      ColumnLowCardinality(ColumnRef) ctor, which only appends the default
-                        //      item and would omit the null item, producing an incorrect nullable
-                        //      dictionary.
-                        //   2. It lets us construct the ColumnNullable with an explicit UInt8 null-map.
+                        // Construct the nullable dictionary with an explicit UInt8 null map.
                         if (auto inner = CreateColumnFromAst(GetASTChildElement(nested, 0), settings)) {
                             return std::make_shared<ColumnLowCardinality>(
                                 std::make_shared<ColumnNullable>(inner, std::make_shared<ColumnUInt8>()));

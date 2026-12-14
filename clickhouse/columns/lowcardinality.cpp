@@ -16,6 +16,7 @@
 #include <functional>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <cmath>
 #include <cstring>
 
@@ -143,8 +144,8 @@ inline auto GetNullItemForDictionary(const ColumnRef dictionary) {
     }
 }
 
-// A special default item, which is expected at pos(0) in dictionary,
-// note that we distinguish empty string from NULL-value.
+// The default item occupies index 0 for non-nullable dictionaries
+// and index 1 for nullable dictionaries, where index 0 is reserved for NULL.
 inline ItemView GetDefaultItemForDictionary(const ColumnRef dictionary) {
     if (auto n = dictionary->As<ColumnNullable>()) {
         return GetDefaultItemForDictionary(n->Nested());
@@ -268,14 +269,8 @@ ColumnLowCardinality::ColumnLowCardinality(ColumnRef dictionary_column)
 }
 
 ColumnLowCardinality::ColumnLowCardinality(std::shared_ptr<ColumnNullable> dictionary_column)
-    : Column(Type::CreateLowCardinality(dictionary_column->Type())),
-      dictionary_column_(dictionary_column->CloneEmpty()), // safe way to get an column of the same type.
-      index_(std::make_shared<IndexState>(IndexState{std::make_shared<ColumnUInt32>(), Type::UInt32})),
-      unique_items_map_(std::make_shared<UniqueItems>())
-{
-    AppendNullItem();
-    Setup(dictionary_column);
-}
+    : ColumnLowCardinality(ColumnRef(std::move(dictionary_column)))
+{}
 
 ColumnLowCardinality::~ColumnLowCardinality()
 {}
@@ -294,6 +289,7 @@ void ColumnLowCardinality::Setup(ColumnRef dictionary_column) {
     // type is invariant after construction, so this stays valid.
     if (auto nullable = dictionary_column_->As<ColumnNullable>()) {
         item_type_code_ = nullable->Nested()->Type()->GetCode();
+        AppendNullItem();
     } else {
         item_type_code_ = dictionary_column_->Type()->GetCode();
     }
