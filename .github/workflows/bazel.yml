@@ -69,7 +69,7 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: ${{ runner.temp }}
         run: |
-          curl https://builds.clickhouse.com/25.12/macos-aarch64/clickhouse -o clickhouse
+          curl https://builds.clickhouse.com/26.8/macos-aarch64/clickhouse -o clickhouse
           chmod +x ./clickhouse
           sudo mkdir -p /var/lib/clickhouse /var/log/clickhouse-server
           sudo chown -R "$USER" /var/lib/clickhouse /var/log/clickhouse-server
