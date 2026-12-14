@@ -102,7 +102,11 @@ INSTANTIATE_TEST_SUITE_P(SignedUnsigned, CreateColumnByTypeNameAlias, ::testing:
     std::make_tuple("MEDIUMINT UNSIGNED", "UInt32"),
     std::make_tuple("INTEGER UNSIGNED", "UInt32"),
     std::make_tuple("BIGINT UNSIGNED", "UInt64"),
-    std::make_tuple("BIGINT SIGNED", "Int64")
+    std::make_tuple("BIGINT SIGNED", "Int64"),
+    // A MySQL display width may come before SIGNED or UNSIGNED.
+    std::make_tuple("INT(11) UNSIGNED", "UInt32"),
+    std::make_tuple("tinyint(1) unsigned", "UInt8"),
+    std::make_tuple("BIGINT(20) SIGNED", "Int64")
 ));
 
 INSTANTIATE_TEST_SUITE_P(LetterCase, CreateColumnByTypeNameAlias, ::testing::Values(
@@ -138,7 +142,8 @@ INSTANTIATE_TEST_SUITE_P(Nested, CreateColumnByTypeNameAlias, ::testing::Values(
     std::make_tuple("Tuple(bigint BIGINT, text TEXT)", "Tuple(bigint Int64, text String)"),
     // A quoted field name is not the first word of a multi-word alias.
     std::make_tuple("Tuple(`int` UNSIGNED)", "Tuple(int UInt64)"),
-    std::make_tuple("Tuple(`INT` SIGNED, `bigint` UNSIGNED)", "Tuple(INT Int64, bigint UInt64)")
+    std::make_tuple("Tuple(`INT` SIGNED, `bigint` UNSIGNED)", "Tuple(INT Int64, bigint UInt64)"),
+    std::make_tuple("Tuple(a INT(11) UNSIGNED, b TEXT)", "Tuple(a UInt32, b String)")
 ));
 
 TEST(CreateColumnByType, TypeNameAliasUnknownNames) {

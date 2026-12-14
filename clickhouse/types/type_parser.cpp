@@ -346,9 +346,11 @@ bool TypeParser::Parse(TypeAst* type) {
             }
             case Token::QuotedIdentifier:
             case Token::Name:
-                if (!type_->name.empty() && token.type == Token::Name && previous_token == Token::Name
+                if (!type_->name.empty() && token.type == Token::Name
+                        && (previous_token == Token::Name || previous_token == Token::RPar)
                         && IsMultiWordAliasPart(type_->name, token.value)) {
-                    // A word of an alias with several words, e.g. "UNSIGNED" in "INT UNSIGNED".
+                    // A word of an alias with several words, e.g. "UNSIGNED" in "INT UNSIGNED",
+                    // also after a MySQL display width, as in "INT(11) UNSIGNED".
                     // A quoted identifier is a field name, never the start of an alias.
                     type_->name += ' ';
                     type_->name += token.value.to_string();
