@@ -263,6 +263,9 @@ TypeParser::Token TypeParser::NextToken() {
             case ' ':
             case '\n':
             case '\t':
+            case '\r':
+            case '\f':
+            case '\v':
             case '\0':
                 continue;
             case '=':
