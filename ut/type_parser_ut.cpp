@@ -69,6 +69,49 @@ TEST(TypeParserCase, ParseNullable) {
     ASSERT_EQ(ast.elements.front().name, "Date");
 }
 
+TEST(TypeParserCase, ParseAdditionalWhitespace) {
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        {"Nullable(Int8)", "Nullable(Int8)\r"},
+        {"UInt8", "\rUInt8"},
+        {"Array(Int32)", "Array(\fInt32)"},
+        {"Nullable(Int8)", "Nullable(Int8\v)"},
+        {"Tuple(Int8,String)", "Tuple(Int8,\r\nString)"},
+        {"Array(Int32)", "Array(\r\f\vInt32)"},
+        {"Tuple(id Int32,name String)", "Tuple(id\rInt32,name\vString)"},
+    };
+
+    for (const auto& [canonical, input] : cases) {
+        SCOPED_TRACE(::testing::PrintToString(input));
+
+        TypeAst expected;
+        TypeAst actual;
+        const bool expected_ok = TypeParser(canonical).Parse(&expected);
+        const bool actual_ok = TypeParser(input).Parse(&actual);
+        EXPECT_TRUE(expected_ok);
+        EXPECT_TRUE(actual_ok);
+        if (expected_ok && actual_ok) {
+            EXPECT_EQ(expected, actual);
+        }
+    }
+}
+
+TEST(TypeParserCase, RejectWhitespaceOnly) {
+    const std::vector<std::string> cases = {
+        "\r",
+        "\f",
+        "\v",
+        "\r\n",
+        "\r\f\v",
+    };
+
+    for (const auto& input : cases) {
+        SCOPED_TRACE(::testing::PrintToString(input));
+
+        TypeAst ast;
+        EXPECT_FALSE(TypeParser(input).Parse(&ast));
+    }
+}
+
 TEST(TypeParserCase, ParseEnum) {
     TypeAst ast;
     TypeParser(
