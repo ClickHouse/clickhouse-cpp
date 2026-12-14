@@ -1,5 +1,6 @@
 #include <clickhouse/client.h>
 #include <clickhouse/columns/bool.h>
+#include <clickhouse/columns/factory.h>
 
 #include "clickhouse/base/socket.h"
 #include "clickhouse/types/bignum.h"
@@ -1022,6 +1023,48 @@ TEST_P(ClientCase, EscapeRoundtrip_Enum) {
             }
         });
     EXPECT_EQ(enum_items.size(), row);
+}
+
+TEST_P(ClientCase, TypeNameAliasesFromTypeName) {
+    // Columns made from the type names of the DDL, written with aliases and in another letter case.
+    client_->Execute(
+        "CREATE TEMPORARY TABLE IF NOT EXISTS "
+        "test_clickhouse_cpp_type_alias (id BIGINT, name TEXT, n INT UNSIGNED, f DOUBLE PRECISION, t datetime)");
+
+    auto id = CreateColumnByType("BIGINT");
+    auto name = CreateColumnByType("TEXT");
+    auto n = CreateColumnByType("INT UNSIGNED");
+    auto f = CreateColumnByType("DOUBLE PRECISION");
+    auto t = CreateColumnByType("datetime");
+    ASSERT_NE(nullptr, id);
+    ASSERT_NE(nullptr, name);
+    ASSERT_NE(nullptr, n);
+    ASSERT_NE(nullptr, f);
+    ASSERT_NE(nullptr, t);
+    id->As<ColumnInt64>()->Append(-5);
+    name->As<ColumnString>()->Append("abc");
+    n->As<ColumnUInt32>()->Append(4000000000u);
+    f->As<ColumnFloat64>()->Append(1.5);
+    t->As<ColumnDateTime>()->Append(86400);
+
+    Block b;
+    b.AppendColumn("id", id);
+    b.AppendColumn("name", name);
+    b.AppendColumn("n", n);
+    b.AppendColumn("f", f);
+    b.AppendColumn("t", t);
+    client_->Insert("test_clickhouse_cpp_type_alias", b);
+
+    size_t rows = 0;
+    client_->Select("SELECT id, name, n, f, toUnixTimestamp(t) FROM test_clickhouse_cpp_type_alias", [&rows](const Block& block) {
+        for (size_t i = 0; i < block.GetRowCount(); ++i, ++rows) {
+            EXPECT_EQ(-5, (*block[0]->As<ColumnInt64>())[i]);
+            EXPECT_EQ("abc", block[1]->As<ColumnString>()->At(i));
+            EXPECT_EQ(4000000000u, (*block[2]->As<ColumnUInt32>())[i]);
+            EXPECT_EQ(1.5, (*block[3]->As<ColumnFloat64>())[i]);
+        }
+    });
+    EXPECT_EQ(1u, rows);
 }
 
 TEST_P(ClientCase, Decimal) {
