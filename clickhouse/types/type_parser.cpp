@@ -181,9 +181,19 @@ bool TypeParser::Parse(TypeAst* type) {
     type_ = type;
     open_elements_.push(type_);
 
+    // A path can start only at a JSON argument boundary or after a path keyword.
+    enum class JsonPosition { None, Argument, Skip, Shared, NeedType, EndSkip };
+    auto position = JsonPosition::None;
     size_t processed_tokens = 0;
     do {
         const Token & token = NextToken();
+        const auto current = position;
+        position = JsonPosition::None;
+        if (current == JsonPosition::NeedType && token.type != Token::Name)
+            return false;
+        if (current == JsonPosition::EndSkip && token.type != Token::Comma && token.type != Token::RPar)
+            return false;
+
         switch (token.type) {
             case Token::QuotedString:
             {
@@ -206,6 +216,41 @@ bool TypeParser::Parse(TypeAst* type) {
                 type_->meta = GetTypeMeta(token.value);
                 type_->name = token.value.to_string();
                 type_->code = GetTypeCode(type_->name);
+                if (current == JsonPosition::Argument || current == JsonPosition::Skip || current == JsonPosition::Shared) {
+                    const bool keyword = token.type == Token::Name;
+                    if (current == JsonPosition::Argument && keyword &&
+                        CompateStringsCaseInsensitive(type_->name, std::string_view("SKIP")) == 0) {
+                        position = JsonPosition::Skip;
+                        break;
+                    }
+                    if (current == JsonPosition::Skip && keyword &&
+                        CompateStringsCaseInsensitive(type_->name, std::string_view("REGEXP")) == 0)
+                        break;
+
+                    // Copy each segment before NextToken reuses scratch_ for a quoted identifier.
+                    bool compound = false;
+                    for (;;) {
+                        while (cur_ < end_ && (*cur_ == ' ' || *cur_ == '\t' || *cur_ == '\n'))
+                            ++cur_;
+                        if (cur_ == end_ || *cur_ != '.')
+                            break;
+                        ++cur_;
+                        const auto part = NextToken();
+                        if (part.type != Token::Name && part.type != Token::QuotedIdentifier)
+                            return false;
+                        compound = true;
+                        type_->name += '.';
+                        type_->name += part.value.to_string();
+                    }
+                    if (compound) {
+                        type_->meta = TypeAst::Terminal;
+                        type_->code = Type::Void;
+                        position = current == JsonPosition::Skip ? JsonPosition::EndSkip : JsonPosition::NeedType;
+                    } else if (current == JsonPosition::Argument && keyword &&
+                               CompateStringsCaseInsensitive(type_->name, std::string_view("SHARED")) == 0) {
+                        position = JsonPosition::Shared;
+                    }
+                }
                 break;
             case Token::Number: {
                 type_->meta = TypeAst::Number;
@@ -220,6 +265,8 @@ bool TypeParser::Parse(TypeAst* type) {
                 break;
             case Token::LPar:
                 if (open_elements_.size() > kMaxNestingDepth) return false;
+                if (type_->name == "JSON")
+                    position = JsonPosition::Argument;
                 type_->elements.emplace_back(TypeAst());
                 open_elements_.push(type_);
                 type_ = &type_->elements.back();
@@ -234,6 +281,8 @@ bool TypeParser::Parse(TypeAst* type) {
                 if (open_elements_.size() < 2) return false;
                 type_ = open_elements_.top();
                 open_elements_.pop();
+                if (type_->name == "JSON" && token.type != Token::Assign)
+                    position = JsonPosition::Argument;
                 type_->elements.emplace_back(TypeAst());
                 open_elements_.push(type_);
                 type_ = &type_->elements.back();
