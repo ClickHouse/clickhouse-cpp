@@ -517,7 +517,7 @@ static bool IsPlainIdentifier(const std::string& name) {
     return true;
 }
 
-// Appends a fieldname, potentially quoting it and escaping backticks.
+// Appends a fieldname, potentially quoting it and escaping backticks and backslashes.
 static void AppendFieldname(const std::string& name, std::string& out) {
     if (IsPlainIdentifier(name)) {
         out += name;
@@ -527,6 +527,8 @@ static void AppendFieldname(const std::string& name, std::string& out) {
     for (char c : name) {
         if (c == '`')
             out += "``";
+        else if (c == '\\')
+            out += "\\\\";
         else
             out += c;
     }

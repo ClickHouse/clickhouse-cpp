@@ -79,6 +79,16 @@ TEST(TypesCase, TupleTypeNameIncludesFieldNames) {
         ValidationError);
 }
 
+TEST(TypesCase, TupleNameEscapesBackslashes) {
+    const std::vector<std::string> names = {"a\\b", "tail\\"};
+    auto type = Type::CreateTuple({Type::CreateString(), Type::CreateSimple<uint8_t>()}, names);
+    ASSERT_EQ(type->GetName(), "Tuple(`a\\\\b` String, `tail\\\\` UInt8)");
+    auto column = CreateColumnByType(type->GetName());
+    ASSERT_NE(column, nullptr);
+    EXPECT_EQ(names, column->Type()->As<TupleType>()->GetItemNames());
+    EXPECT_TRUE(type->IsEqual(column->Type()));
+}
+
 TEST(TypesCase, TupleTypeNamesFromFactory) {
     auto col = CreateColumnByType("Tuple(a UInt8, b String)");
     ASSERT_NE(col, nullptr);
