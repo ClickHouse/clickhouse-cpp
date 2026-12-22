@@ -242,7 +242,25 @@ struct ExternalTable {
 using ExternalTables = std::vector<ExternalTable>;
 
 /**
+ * If an operation fails while a request or a response is partly transferred
+ * (for example, a callback throws, or the client cannot decode a packet), the
+ * client closes the connection. The native protocol does not give the size of
+ * a packet, so the client cannot find where the next packet starts. The next
+ * operation opens a new connection. The new connection does not keep the
+ * session state of the old one: temporary tables, the database set with USE,
+ * and settings set with SET.
  *
+ * A server exception is the last packet of a response. Thus, after a query or
+ * an insert fails with a server exception, the connection stays open. This is
+ * also true when the exception callback of the query throws. But if the server
+ * exception has nested exceptions, which the client does not read, the client
+ * closes the connection. Current ClickHouse servers do not send nested
+ * exceptions. After some errors, the server itself closes the connection (for
+ * example, when it cannot parse the data of an insert). Then the next operation
+ * fails, and the operation after it opens a new connection. With
+ * ping_before_query, the ping of the next operation can instead open a new
+ * connection after the retry timeout, with no error. In both cases, the session
+ * state of the old connection is lost.
  */
 class Client {
 public:

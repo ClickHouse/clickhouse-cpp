@@ -27,9 +27,9 @@ and of the [JavaScript](https://github.com/ClickHouse/clickhouse-js/tree/main/te
 and [Java](https://github.com/ClickHouse/clickhouse-java/tree/main/tests/clickhouse-client)
 harnesses.
 
-On ClickHouse 26.10.4.207, the allowlist runs **10,004 tests**. **981 tests**
+On ClickHouse 26.10.4.207, the allowlist runs **9,999 tests**. **986 tests**
 are known failures in **23 groups**: 19 groups of bugs and gaps in
-clickhouse-cpp (683 tests) and 4 groups of gaps in the shim (298 tests). See
+clickhouse-cpp (688 tests) and 4 groups of gaps in the shim (298 tests). See
 [Known failures](#known-failures).
 
 ## Run the tests locally
