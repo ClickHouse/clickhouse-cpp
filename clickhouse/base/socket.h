@@ -80,6 +80,14 @@ public:
 
     virtual std::unique_ptr<InputStream> makeInputStream() const = 0;
     virtual std::unique_ptr<OutputStream> makeOutputStream() const = 0;
+
+    /// Sets the timeout of each receive operation. If the timeout is zero, a receive operation never times out.
+    /// The client calls it to apply ClientOptions::connection_handshake_timeout. The default implementation does nothing.
+    virtual void SetRecvTimeout(std::chrono::milliseconds timeout);
+
+    /// Returns the timeout of each receive operation. Zero means that a receive operation never times out.
+    /// After the handshake, the client sets this timeout again. The default implementation returns zero.
+    virtual std::chrono::milliseconds GetRecvTimeout() const;
 };
 
 
@@ -119,6 +127,9 @@ public:
 
     /// @params nodelay whether to enable TCP_NODELAY
     void SetTcpNoDelay(bool nodelay) noexcept;
+
+    void SetRecvTimeout(std::chrono::milliseconds timeout) override;
+    std::chrono::milliseconds GetRecvTimeout() const override;
 
     std::unique_ptr<InputStream> makeInputStream() const override;
     std::unique_ptr<OutputStream> makeOutputStream() const override;
