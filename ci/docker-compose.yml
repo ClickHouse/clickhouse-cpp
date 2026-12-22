@@ -1,6 +1,6 @@
 services:
     clickhouse:
-        image: 'docker.io/clickhouse/clickhouse-server:${CLICKHOUSE_VERSION-25.12-alpine}'
+        image: 'docker.io/clickhouse/clickhouse-server:${CLICKHOUSE_VERSION-26.8-alpine}'
         container_name: 'clickhouse-odbc-clickhouse-server'
         environment:
             CLICKHOUSE_SKIP_USER_SETUP: 1
