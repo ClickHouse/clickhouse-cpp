@@ -51,7 +51,6 @@ jobs:
             mingw-w64-${{matrix.env}}-gcc
             mingw-w64-${{matrix.env}}-openssl
             mingw-w64-${{matrix.env}}-ninja
-            mingw-w64-${{matrix.env}}-wget
             mingw-w64-${{matrix.env}}-ca-certificates
             tar
 
