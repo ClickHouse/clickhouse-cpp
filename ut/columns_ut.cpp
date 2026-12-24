@@ -21,6 +21,7 @@
 #include "value_generators.h"
 
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -1468,6 +1469,95 @@ TEST(ColumnsCase, ColumnLowCardinalityString_WithEmptyString_3) {
     for (size_t i = 0; i < values.size(); ++i) {
         EXPECT_EQ(values[i], col.At(i)) << " at pos: " << i;
     }
+}
+
+namespace {
+
+std::shared_ptr<ColumnNullable> MakeNullableStringTestColumn() {
+    auto strings = std::make_shared<ColumnString>(
+        std::vector<std::string>{"", "x", "", "", ""});
+    auto nulls = std::make_shared<ColumnUInt8>(
+        std::vector<uint8_t>{0, 0, 1, 0, 1});
+    return std::make_shared<ColumnNullable>(strings, nulls);
+}
+
+void ExpectNullableStringItems(
+    const Column& col,
+    const std::vector<std::optional<std::string_view>>& expected) {
+    ASSERT_EQ(expected.size(), col.Size());
+    for (size_t i = 0; i < expected.size(); ++i) {
+        SCOPED_TRACE("row " + std::to_string(i));
+        const auto item = col.GetItem(i);
+        if (!expected[i].has_value()) {
+            EXPECT_EQ(Type::Void, item.type);
+        } else {
+            EXPECT_EQ(Type::String, item.type);
+            if (item.type == Type::String) {
+                EXPECT_EQ(*expected[i], item.get<std::string_view>());
+            }
+        }
+    }
+}
+
+}  // namespace
+
+TEST(ColumnsCase, ColumnLowCardinalityNullable_CloneEmpty) {
+    const auto nullable = MakeNullableStringTestColumn();
+    const ColumnLowCardinality source(nullable);
+
+    auto cloned = source.CloneEmpty()->AsStrict<ColumnLowCardinality>();
+    EXPECT_EQ(0u, cloned->Size());
+    EXPECT_EQ(2u, cloned->GetDictionarySize());
+
+    cloned->Append(nullable);
+    EXPECT_EQ(3u, cloned->GetDictionarySize());
+    ExpectNullableStringItems(*cloned, {""sv, "x"sv, std::nullopt, ""sv, std::nullopt});
+}
+
+TEST(ColumnsCase, ColumnLowCardinalityNullable_Slice) {
+    const ColumnLowCardinality source(MakeNullableStringTestColumn());
+
+    {
+        SCOPED_TRACE("Slice(0, 5)");
+        const auto sliced = source.Slice(0, 5)->AsStrict<ColumnLowCardinality>();
+        EXPECT_EQ(3u, sliced->GetDictionarySize());
+        ExpectNullableStringItems(*sliced, {""sv, "x"sv, std::nullopt, ""sv, std::nullopt});
+    }
+
+    {
+        SCOPED_TRACE("Slice(1, 3)");
+        const auto sliced = source.Slice(1, 3)->AsStrict<ColumnLowCardinality>();
+        EXPECT_EQ(3u, sliced->GetDictionarySize());
+        ExpectNullableStringItems(*sliced, {"x"sv, std::nullopt, ""sv});
+    }
+}
+
+TEST(ColumnsCase, ColumnLowCardinalityNullable_ColumnRefConstructor) {
+    const auto empty_nullable = std::make_shared<ColumnNullable>(
+        std::make_shared<ColumnString>(),
+        std::make_shared<ColumnUInt8>());
+    const ColumnRef empty_as_base = empty_nullable;
+
+    const ColumnLowCardinality empty_from_nullable(empty_nullable);
+    const ColumnLowCardinality empty_from_ref(empty_as_base);
+    EXPECT_EQ(0u, empty_from_nullable.Size());
+    EXPECT_EQ(0u, empty_from_ref.Size());
+    EXPECT_EQ(2u, empty_from_nullable.GetDictionarySize());
+    EXPECT_EQ(2u, empty_from_ref.GetDictionarySize());
+
+    const auto nullable = MakeNullableStringTestColumn();
+    const ColumnRef as_base = nullable;
+
+    const ColumnLowCardinality from_nullable(nullable);
+    const ColumnLowCardinality from_ref(as_base);
+    EXPECT_EQ(3u, from_nullable.GetDictionarySize());
+    EXPECT_EQ(3u, from_ref.GetDictionarySize());
+
+    const std::vector<std::optional<std::string_view>> expected = {
+        ""sv, "x"sv, std::nullopt, ""sv, std::nullopt
+    };
+    ExpectNullableStringItems(from_nullable, expected);
+    ExpectNullableStringItems(from_ref, expected);
 }
 
 TEST(ColumnsCase, ColumnLowCardinalityFixedString_Type_Size_Eq) {
