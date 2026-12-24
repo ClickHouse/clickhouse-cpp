@@ -6,6 +6,37 @@ using namespace clickhouse;
 
 // TODO: add tests for Decimal column types.
 
+TEST(TypeParserCase, JsonCompoundPaths) {
+    for (const char* path : {"a.b", "`a.b`", "`a`.`b`", R"("a"."b")", "a.`b`", "`a` . b"}) {
+        SCOPED_TRACE(path);
+        const std::string name = std::string("JSON(max_dynamic_paths=4, ") + path + " Int64, SKIP c." + path + ")";
+        TypeAst ast;
+        ASSERT_TRUE(TypeParser(name).Parse(&ast));
+        ASSERT_EQ(ast.elements.size(), 4u);
+        EXPECT_EQ(ast.elements[2].element_name, "a.b");
+        EXPECT_EQ(ast.elements[2].code, Type::Int64);
+        EXPECT_EQ(ast.elements[3].element_name, "SKIP");
+        EXPECT_EQ(ast.elements[3].name, "c.a.b");
+        EXPECT_NE(nullptr, CreateColumnByType(name));
+    }
+
+    for (const char* name : {"Array(JSON(a.b Int64))", "Tuple(JSON(SKIP c.d))",
+                             "Map(String, JSON(SHARED a.b UInt32))", "JSON(SKIP REGEXP 'a.b')",
+                             "JSON(`a``b`.c.d String)", "JSON(shared.x String)"}) {
+        EXPECT_NE(nullptr, CreateColumnByType(name)) << name;
+    }
+}
+
+TEST(TypeParserCase, RejectMisplacedPathSeparators) {
+    for (const char* name : {"Tuple(a.b Int32)", "Tuple(`a`.`b` Int32)", "JSON(a Tuple(x.y UInt8))",
+                             "JSON(a..b Int64)", "JSON(.a Int64)", "JSON(SKIP a.)", "JSON(a.1 Int64)",
+                             "JSON(a.b)", "JSON(a.b=4)", "JSON(a Int64.x)", "JSON(SKIP a.b Int64)",
+                             "JSON(max_dynamic_paths=a.b)", "JSON(SKIP REGEXP.x)"}) {
+        TypeAst ast;
+        EXPECT_FALSE(TypeParser(std::string(name)).Parse(&ast)) << name;
+    }
+}
+
 TEST(TypeParserCase, ParseTerminals) {
     TypeAst ast;
     TypeParser("UInt8").Parse(&ast);
