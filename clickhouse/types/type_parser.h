@@ -26,8 +26,8 @@ struct TypeAst {
     };
 
     /// Type's category.
-    Meta meta;
-    Type::Code code;
+    Meta meta = Array;
+    Type::Code code = Type::Void;
     /// Type's name.
     /// Need to cache TypeAst, so can't use StringView for name.
     std::string name;

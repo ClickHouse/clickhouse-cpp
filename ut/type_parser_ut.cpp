@@ -2,6 +2,9 @@
 #include <clickhouse/types/type_parser.h>
 #include <gtest/gtest.h>
 
+#include <cstring>
+#include <new>
+
 using namespace clickhouse;
 
 // TODO: add tests for Decimal column types.
@@ -584,6 +587,31 @@ TEST(TypeParser, UnbalancedClosingParenthesis) {
         TypeAst ast;
         EXPECT_FALSE(TypeParser(type_name).Parse(&ast)) << type_name;
         EXPECT_EQ(nullptr, ParseTypeName(type_name)) << type_name;
+    }
+}
+
+TEST(TypeParser, ArgumentsWithoutTypeName) {
+    for (const std::string type_name :
+         {"(Int32)", "()", "((Int32))", " (Int32)", "``(Int32)", "5(Int32)", "'a'(Int32)", "Array((Int32))", "Array(Array((Int32)))",
+          "Nullable((Int32))", "Map(String, (Int32))", "Tuple(Int32, (Int32))", "Enum8('a' = (1))"}) {
+        TypeAst ast;
+        EXPECT_FALSE(TypeParser(type_name).Parse(&ast)) << type_name;
+        EXPECT_EQ(nullptr, ParseTypeName(type_name)) << type_name;
+        EXPECT_EQ(nullptr, CreateColumnByType(type_name)) << type_name;
+    }
+}
+
+TEST(TypeAst, DefaultInitializedNodeDoesNotDependOnMemory) {
+    for (const int fill : {0x00, 0x03, 0x55, 0xFF}) {
+        alignas(TypeAst) unsigned char memory[sizeof(TypeAst)];
+        std::memset(memory, fill, sizeof(memory));
+
+        // No parentheses: this is how ParseTypeName() declares the root node.
+        TypeAst* ast = new (memory) TypeAst;
+        EXPECT_EQ(TypeAst::Array, ast->meta) << fill;
+        EXPECT_EQ(Type::Void, ast->code) << fill;
+        EXPECT_EQ(TypeAst(), *ast) << fill;
+        ast->~TypeAst();
     }
 }
 

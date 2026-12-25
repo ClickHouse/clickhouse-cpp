@@ -220,6 +220,8 @@ bool TypeParser::Parse(TypeAst* type) {
                 break;
             case Token::LPar:
                 if (open_elements_.size() > kMaxNestingDepth) return false;
+                // Arguments belong to a type name: "(Int32)" is not a type.
+                if (type_->name.empty()) return false;
                 type_->elements.emplace_back(TypeAst());
                 open_elements_.push(type_);
                 type_ = &type_->elements.back();
