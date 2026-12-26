@@ -301,15 +301,15 @@ TypeParser::Token TypeParser::NextToken() {
             {
                 const auto quote = *cur_;
                 ++cur_;
-                // Two escape forms are recognised, both quote-specific (e.g.
+                // Doubled backslashes are literal. Quote escapes are quote-specific (e.g.
                 // inside a backtick-quoted identifier only backtick escapes
                 // apply; a doubled double-quote is treated as two literals):
                 //   \q  – backslash followed by the opening quote character
                 //   qq  – two consecutive opening quote characters
                 scratch_.clear();
                 for (; cur_ < end_; ++cur_) {
-                    if (*cur_ == '\\' && cur_ + 1 < end_ && *(cur_ + 1) == quote) {
-                        scratch_ += quote;
+                    if (*cur_ == '\\' && cur_ + 1 < end_ && (*(cur_ + 1) == quote || *(cur_ + 1) == '\\')) {
+                        scratch_ += *(cur_ + 1);
                         ++cur_;
                     } else if (*cur_ == quote) {
                         if (cur_ + 1 < end_ && *(cur_ + 1) == quote) {
