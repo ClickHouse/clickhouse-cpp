@@ -51,6 +51,31 @@ INSTANTIATE_TEST_SUITE_P(InnerType, CreateColumnBySimpleAggregateFunctionType, :
     std::make_tuple("SimpleAggregateFunction(anyLast, Tuple(UInt64, String))", "Tuple(UInt64, String)")
 ));
 
+class CreateColumnByDecimalShortForm
+    : public ::testing::TestWithParam<std::tuple<const char* /*type*/, const char* /*expected type name*/>>
+{};
+
+TEST_P(CreateColumnByDecimalShortForm, CreateColumnByType) {
+    const auto & [type_name, expected_name] = GetParam();
+    const auto col = CreateColumnByType(type_name);
+    ASSERT_NE(nullptr, col) << "CreateColumnByType returned nullptr for " << type_name;
+    EXPECT_EQ(expected_name, col->GetType().GetName());
+}
+
+INSTANTIATE_TEST_SUITE_P(Decimal, CreateColumnByDecimalShortForm, ::testing::Values(
+    // Decimal(P) is Decimal(P, 0) and Decimal is Decimal(10, 0), as on the server.
+    std::make_tuple("Decimal(9)", "Decimal(9,0)"),
+    std::make_tuple("Decimal(18)", "Decimal(18,0)"),
+    std::make_tuple("Decimal(38)", "Decimal(38,0)"),
+    std::make_tuple("Decimal", "Decimal(10,0)"),
+    std::make_tuple("Decimal()", "Decimal(10,0)"),
+    std::make_tuple("Nullable(Decimal(9))", "Nullable(Decimal(9,0))"),
+    std::make_tuple("Array(Decimal)", "Array(Decimal(10,0))"),
+    std::make_tuple("Tuple(Decimal(9), Int8)", "Tuple(Decimal(9,0), Int8)"),
+    std::make_tuple("Decimal(9, 2)", "Decimal(9,2)"),
+    std::make_tuple("Decimal32(2)", "Decimal(9,2)")
+));
+
 TEST(CreateColumnByType, UnmatchedBrackets) {
     // When type string has unmatched brackets, CreateColumnByType must return nullptr.
     ASSERT_EQ(nullptr, CreateColumnByType("FixedString(10"));
