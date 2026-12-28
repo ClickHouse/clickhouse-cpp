@@ -51,6 +51,34 @@ INSTANTIATE_TEST_SUITE_P(InnerType, CreateColumnBySimpleAggregateFunctionType, :
     std::make_tuple("SimpleAggregateFunction(anyLast, Tuple(UInt64, String))", "Tuple(UInt64, String)")
 ));
 
+class CreateColumnByTimeWithPrecision
+    : public ::testing::TestWithParam<std::tuple<const char* /*type*/, const char* /*expected type name*/>>
+{};
+
+TEST_P(CreateColumnByTimeWithPrecision, CreateColumnByType) {
+    const auto & [type_name, expected_name] = GetParam();
+    const auto col = CreateColumnByType(type_name);
+    ASSERT_NE(nullptr, col) << "CreateColumnByType returned nullptr for " << type_name;
+    EXPECT_EQ(expected_name, col->GetType().GetName());
+}
+
+INSTANTIATE_TEST_SUITE_P(TimeAndDateTime, CreateColumnByTimeWithPrecision, ::testing::Values(
+    // Time(P) is Time64(P) and DateTime(P[, tz]) is DateTime64(P[, tz]) when P > 0, as on the server.
+    std::make_tuple("Time(1)", "Time64(1)"),
+    std::make_tuple("Nullable(Time(3))", "Nullable(Time64(3))"),
+    std::make_tuple("Array(Time(6))", "Array(Time64(6))"),
+    std::make_tuple("Time(0)", "Time"),
+    std::make_tuple("Time", "Time"),
+    std::make_tuple("DateTime(3)", "DateTime64(3)"),
+    std::make_tuple("DateTime(3, 'UTC')", "DateTime64(3, 'UTC')"),
+    std::make_tuple("Nullable(DateTime(6))", "Nullable(DateTime64(6))"),
+    std::make_tuple("Tuple(DateTime(3, 'UTC'), Int8)", "Tuple(DateTime64(3, 'UTC'), Int8)"),
+    std::make_tuple("DateTime(0)", "DateTime"),
+    std::make_tuple("DateTime(0, 'UTC')", "DateTime('UTC')"),
+    std::make_tuple("DateTime('UTC')", "DateTime('UTC')"),
+    std::make_tuple("DateTime", "DateTime")
+));
+
 TEST(CreateColumnByType, UnmatchedBrackets) {
     // When type string has unmatched brackets, CreateColumnByType must return nullptr.
     ASSERT_EQ(nullptr, CreateColumnByType("FixedString(10"));

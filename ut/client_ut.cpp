@@ -1,5 +1,6 @@
 #include <clickhouse/client.h>
 #include <clickhouse/columns/bool.h>
+#include <clickhouse/columns/factory.h>
 
 #include "clickhouse/base/socket.h"
 #include "clickhouse/types/bignum.h"
@@ -208,6 +209,36 @@ TEST_P(ClientCase, Time) {
             total_rows += block.GetRowCount();
         });
     EXPECT_EQ(total_rows, 1UL);
+}
+
+TEST_P(ClientCase, TimeAndDateTimeWithPrecisionFromTypeName) {
+    // Time(P) is Time64(P) and DateTime(P, tz) is DateTime64(P, tz): a column made from the declared type name
+    // keeps the fraction.
+    client_->Execute("CREATE TEMPORARY TABLE IF NOT EXISTS test_clickhouse_cpp_time_precision "
+                     "(t Time(1), d DateTime(3, 'UTC')) "
+                     "ENGINE = Memory "
+                     "SETTINGS enable_time_time64_type = 1");
+
+    auto t = CreateColumnByType("Time(1)");
+    auto d = CreateColumnByType("DateTime(3, 'UTC')");
+    ASSERT_NE(nullptr, t->As<ColumnTime64>());
+    ASSERT_NE(nullptr, d->As<ColumnDateTime64>());
+    t->As<ColumnTime64>()->Append(15);              // 1.5 s
+    d->As<ColumnDateTime64>()->Append(1767323045123); // 2026-01-02 03:04:05.123 UTC
+
+    Block b;
+    b.AppendColumn("t", t);
+    b.AppendColumn("d", d);
+    client_->Insert("test_clickhouse_cpp_time_precision", b);
+
+    size_t rows = 0;
+    client_->Select("SELECT toString(t), toString(d) FROM test_clickhouse_cpp_time_precision", [&rows](const Block& block) {
+        for (size_t i = 0; i < block.GetRowCount(); ++i, ++rows) {
+            EXPECT_EQ("00:00:01.5", block[0]->As<ColumnString>()->At(i));
+            EXPECT_EQ("2026-01-02 03:04:05.123", block[1]->As<ColumnString>()->At(i));
+        }
+    });
+    EXPECT_EQ(1u, rows);
 }
 
 TEST_P(ClientCase, Time64) {

@@ -107,9 +107,23 @@ static ColumnRef CreateTerminalColumn(const TypeAst& ast) {
     case Type::DateTime:
         if (ast.elements.empty()) {
             return std::make_shared<ColumnDateTime>();
-        } else {
-            return std::make_shared<ColumnDateTime>(GetASTChildElement(ast, 0).value_string);
         }
+        // Like the server, read DateTime(P[, tz]) with P > 0 as DateTime64(P[, tz]),
+        // and DateTime(0[, tz]) as DateTime[(tz)].
+        if (ast.elements[0].meta == TypeAst::Number) {
+            const auto precision = ast.elements[0].value;
+            if (precision > 0) {
+                if (ast.elements.size() > 1) {
+                    return std::make_shared<ColumnDateTime64>(precision, ast.elements[1].value_string);
+                }
+                return std::make_shared<ColumnDateTime64>(precision);
+            }
+            if (ast.elements.size() > 1) {
+                return std::make_shared<ColumnDateTime>(ast.elements[1].value_string);
+            }
+            return std::make_shared<ColumnDateTime>();
+        }
+        return std::make_shared<ColumnDateTime>(GetASTChildElement(ast, 0).value_string);
     case Type::DateTime64:
         if (ast.elements.empty()) {
             return nullptr;
@@ -144,6 +158,10 @@ static ColumnRef CreateTerminalColumn(const TypeAst& ast) {
         return std::make_shared<ColumnMultiPolygon>();
 
     case Type::Time:
+        // Like the server, read Time(P) with P > 0 as Time64(P), and Time(0) as Time.
+        if (!ast.elements.empty() && ast.elements[0].meta == TypeAst::Number && ast.elements[0].value > 0) {
+            return std::make_shared<ColumnTime64>(ast.elements[0].value);
+        }
         return std::make_shared<ColumnTime>();
     case Type::Time64:
         if (ast.elements.empty()) {
