@@ -1024,6 +1024,14 @@ TEST_P(ClientCase, EscapeRoundtrip_Enum) {
     EXPECT_EQ(enum_items.size(), row);
 }
 
+TEST_P(ClientCase, SelectDecimal256Throws) {
+    // The server sends Decimal256(S) as Decimal(76, S) with 32 bytes per value. The client has no such column
+    // and must fail instead of reading the values as 16 bytes.
+    EXPECT_THROW(
+        client_->Select("SELECT toDecimal256(number + 1, 2) FROM numbers(2)", [](const Block&) {}),
+        ValidationError);
+}
+
 TEST_P(ClientCase, Decimal) {
     client_->Execute(
         "CREATE TEMPORARY TABLE IF NOT EXISTS "

@@ -159,6 +159,15 @@ TEST(TypesCase, DecimalTypes) {
     // TODO: implement this test.
 }
 
+TEST(TypesCase, DecimalPrecisionOutOfRange) {
+    // Decimal256 (precision 39..76) is not supported, ColumnDecimal stores at most 16 bytes per value.
+    EXPECT_NO_THROW(Type::CreateDecimal(1, 0));
+    EXPECT_NO_THROW(Type::CreateDecimal(38, 2));
+    EXPECT_THROW(Type::CreateDecimal(0, 0), ValidationError);
+    EXPECT_THROW(Type::CreateDecimal(39, 2), ValidationError);
+    EXPECT_THROW(Type::CreateDecimal(76, 2), ValidationError);
+}
+
 TEST(TypesCase, DateTimeTypeNameEscapesTimezone) {
     // One special byte per timezone; {raw timezone, expected escaped rendering}.
     const std::vector<std::pair<std::string, std::string>> cases = {
