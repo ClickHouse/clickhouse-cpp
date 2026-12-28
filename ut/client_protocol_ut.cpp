@@ -2,10 +2,13 @@
 #include <clickhouse/base/input.h>
 #include <clickhouse/base/output.h>
 #include <clickhouse/base/socket.h>
+#include <clickhouse/base/wire_format.h>
+#include <clickhouse/columns/numeric.h>
 #include <clickhouse/exceptions.h>
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <utility>
@@ -19,8 +22,10 @@ using namespace clickhouse;
 /// and discards (but keeps) everything written by the client.
 class ScriptedSocket : public SocketBase {
 public:
-    explicit ScriptedSocket(std::vector<uint8_t> script)
+    explicit ScriptedSocket(std::vector<uint8_t> script,
+                            std::vector<uint8_t>* written_sink = nullptr)
         : script_(std::move(script))
+        , written_sink_(written_sink)
     {}
 
     std::unique_ptr<InputStream> makeInputStream() const override {
@@ -28,26 +33,30 @@ public:
     }
 
     std::unique_ptr<OutputStream> makeOutputStream() const override {
-        return std::make_unique<BufferOutput>(&written_);
+        return std::make_unique<BufferOutput>(written_sink_ ? written_sink_ : &written_);
     }
 
 private:
     const std::vector<uint8_t> script_;
+    std::vector<uint8_t>* written_sink_;
     mutable std::vector<uint8_t> written_;
 };
 
 class ScriptedSocketFactory : public SocketFactory {
 public:
-    explicit ScriptedSocketFactory(std::vector<uint8_t> script)
+    explicit ScriptedSocketFactory(std::vector<uint8_t> script,
+                                   std::vector<uint8_t>* written_sink = nullptr)
         : script_(std::move(script))
+        , written_sink_(written_sink)
     {}
 
     std::unique_ptr<SocketBase> connect(const ClientOptions&, const Endpoint&) override {
-        return std::make_unique<ScriptedSocket>(script_);
+        return std::make_unique<ScriptedSocket>(script_, written_sink_);
     }
 
 private:
     std::vector<uint8_t> script_;
+    std::vector<uint8_t>* written_sink_;
 };
 
 /// Serves the next script on each connect, repeating the last one.
@@ -337,4 +346,63 @@ TEST(ClientProtocol, ProfileInfoFlagsAcceptAnyNonZeroByte) {
     EXPECT_EQ(flags[0].second, 0u);
     EXPECT_EQ(flags[1].first, 0u);
     EXPECT_EQ(flags[1].second, 1u);
+}
+
+TEST(ClientProtocol, InsertEscapesBackslashesAndBackticksInColumnNames) {
+    std::vector<uint8_t> script         = kServerHello;
+    const std::vector<uint8_t> response = {
+        0x01,  // packet type: ServerCodes::Data (varint)
+        0x00,  // num_columns = 0 (varint)
+        0x00,  // num_rows = 0 (varint)
+        0x05,  // packet type: ServerCodes::EndOfStream (varint)
+    };
+    script.insert(script.end(), response.begin(), response.end());
+
+    std::vector<uint8_t> written;
+    Client client(ScriptedClientOptions(),
+                  std::make_unique<ScriptedSocketFactory>(script, &written));
+
+    Block block;
+    const std::vector<std::string> column_names = {
+        "\\",
+        "a\\b",
+        "end\\",
+        "a\\tb",
+        "a\tb",
+        "a\\`b",
+        "a`b",
+        "a\\qb",
+        "a\\\\b",
+    };
+    for (const auto& name : column_names) {
+        auto col = std::make_shared<ColumnUInt64>();
+        col->Append(42);
+        block.AppendColumn(name, col);
+    }
+
+    ASSERT_NO_THROW(client.Insert("t", block));
+
+    const std::string expected_query =
+        "INSERT INTO t ( "
+        "`\\\\`,"
+        "`a\\\\b`,"
+        "`end\\\\`,"
+        "`a\\\\tb`,"
+        "`a\tb`,"
+        "`a\\\\``b`,"
+        "`a``b`,"
+        "`a\\\\qb`,"
+        "`a\\\\\\\\b`"
+        " ) VALUES";
+    std::vector<uint8_t> encoded_query;
+    {
+        BufferOutput out(&encoded_query);
+        WireFormat::WriteString(out, expected_query);
+        out.Flush();
+    }
+
+    EXPECT_NE(std::search(written.begin(), written.end(),
+                          encoded_query.begin(), encoded_query.end()),
+              written.end())
+        << "expected query not found in wire output: " << expected_query;
 }

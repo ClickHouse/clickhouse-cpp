@@ -1262,6 +1262,82 @@ TEST_P(ClientCase, ColEscapeNameTest) {
     });
 }
 
+TEST_P(ClientCase, ColEscapeBackslashNameTest) {
+    client_->Execute(R"sql(DROP TEMPORARY TABLE IF EXISTS test_clickhouse_cpp_col_escape_backslash;)sql");
+
+    client_->Execute(
+        R"sql(CREATE TEMPORARY TABLE test_clickhouse_cpp_col_escape_backslash (`\\` UInt64, `a\\b` UInt64, `end\\` UInt64, `a\\tb` UInt64, `a\tb` UInt64, `a\\``b` UInt64, `a\\\\b` UInt64, `a\\qb` UInt64))sql");
+
+    const std::vector<std::string> column_names = {
+        "\\",
+        "a\\b",
+        "end\\",
+        "a\\tb",
+        "a\tb",
+        "a\\`b",
+        "a\\\\b",
+        "a\\qb",
+    };
+    constexpr size_t kLiteralTabIdx = 3;
+    constexpr size_t kActualTabIdx  = 4;
+
+    {
+        Block block;
+        for (size_t i = 0; i < column_names.size(); ++i) {
+            auto col = std::make_shared<ColumnUInt64>();
+            col->Append(i + 1);
+            block.AppendColumn(column_names[i], col);
+        }
+        client_->Insert("test_clickhouse_cpp_col_escape_backslash", block);
+    }
+
+    // Also test inserting a single column whose name could be decoded as another
+    // existing column if the backslash were not escaped (a\tb vs a<TAB>b).
+    {
+        Block block;
+        auto col = std::make_shared<ColumnUInt64>();
+        col->Append(42);
+        block.AppendColumn("a\\tb", col);
+        client_->Insert("test_clickhouse_cpp_col_escape_backslash", block);
+    }
+    {
+        Block block;
+        auto col = std::make_shared<ColumnUInt64>();
+        col->Append(99);
+        block.AppendColumn("a\tb", col);
+        client_->Insert("test_clickhouse_cpp_col_escape_backslash", block);
+    }
+
+    size_t total_rows = 0;
+    client_->Select("SELECT * FROM test_clickhouse_cpp_col_escape_backslash", [&](const Block& sblock) {
+        const size_t rows = sblock.GetRowCount();
+        if (rows == 0) {
+            return;
+        }
+        ASSERT_EQ(column_names.size(), sblock.GetColumnCount());
+        for (size_t i = 0; i < column_names.size(); ++i) {
+            EXPECT_EQ(column_names[i], sblock.GetColumnName(i));
+        }
+        for (size_t r = 0; r < rows; ++r) {
+            if (total_rows == 0) {
+                for (size_t i = 0; i < column_names.size(); ++i) {
+                    EXPECT_EQ(sblock[i]->As<ColumnUInt64>()->At(r), i + 1);
+                }
+            } else if (total_rows == 1) {
+                for (size_t i = 0; i < column_names.size(); ++i) {
+                    EXPECT_EQ(sblock[i]->As<ColumnUInt64>()->At(r), i == kLiteralTabIdx ? 42u : 0u);
+                }
+            } else {
+                for (size_t i = 0; i < column_names.size(); ++i) {
+                    EXPECT_EQ(sblock[i]->As<ColumnUInt64>()->At(r), i == kActualTabIdx ? 99u : 0u);
+                }
+            }
+            ++total_rows;
+        }
+    });
+    EXPECT_EQ(total_rows, 3u);
+}
+
 // Test roundtrip of DateTime64 values
 TEST_P(ClientCase, DateTime64) {
     const auto & server_info = client_->GetServerInfo();
