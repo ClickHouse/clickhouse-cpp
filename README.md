@@ -221,10 +221,10 @@ auto col1 = block[0]->As<ColumnUInt64>();
 auto col2 = block[1]->As<ColumnString>();
 
 // Add a couple of records to the block.
-col1.Append(1);
-col1.Append(2);
-col2.Append("holden");
-col2.Append("naomi");
+col1->Append(1);
+col1->Append(2);
+col2->Append("holden");
+col2->Append("naomi");
 
 // Send those records.
 block.RefreshRowCount();
@@ -232,11 +232,12 @@ client->SendInsertBlock(block);
 block.Clear();
 
 // Add another record.
-col1.Append(3);
-col2.Append("amos");
+col1->Append(3);
+col2->Append("amos");
 
 // Send it and finish.
 block.RefreshRowCount();
+client->SendInsertBlock(block);
 client->EndInsert();
 ```
 
