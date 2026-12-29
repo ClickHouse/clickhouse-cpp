@@ -50,6 +50,35 @@ private:
     std::vector<uint8_t> script_;
 };
 
+/// Serves one script and keeps everything the client wrote in `written`, so
+/// that a test can inspect it after the query.
+class RecordingSocketFactory : public SocketFactory {
+public:
+    RecordingSocketFactory(std::vector<uint8_t> script, std::shared_ptr<std::vector<uint8_t>> written)
+        : script_(std::move(script)), written_(std::move(written)) {}
+
+    std::unique_ptr<SocketBase> connect(const ClientOptions&, const Endpoint&) override {
+        return std::make_unique<RecordingSocket>(script_, written_);
+    }
+
+private:
+    class RecordingSocket : public ScriptedSocket {
+    public:
+        RecordingSocket(std::vector<uint8_t> script, std::shared_ptr<std::vector<uint8_t>> written)
+            : ScriptedSocket(std::move(script)), written_(std::move(written)) {}
+
+        std::unique_ptr<OutputStream> makeOutputStream() const override {
+            return std::make_unique<BufferOutput>(written_.get());
+        }
+
+    private:
+        const std::shared_ptr<std::vector<uint8_t>> written_;
+    };
+
+    const std::vector<uint8_t> script_;
+    const std::shared_ptr<std::vector<uint8_t>> written_;
+};
+
 /// Serves the next script on each connect, repeating the last one.
 class SequencedSocketFactory : public SocketFactory {
 public:
@@ -112,6 +141,16 @@ const std::vector<uint8_t> kWellFormedExceptionPacket = {
     0x04, 0x6F, 0x6F, 0x70, 0x73, // display_text: "oops" (string, len 4)
     0x00,                         // stack_trace: "" (string, len 0)
     0x00,                         // has_nested = false (fixed, 1 byte)
+};
+
+/// A Data packet with one UInt8 column `x` and one row.
+const std::vector<uint8_t> kDataPacket = {
+    0x01,                               // packet type: ServerCodes::Data (varint)
+    0x01,                               // num_columns = 1 (varint)
+    0x01,                               // num_rows = 1 (varint)
+    0x01, 0x78,                         // column name: "x" (string, len 1)
+    0x05, 0x55, 0x49, 0x6E, 0x74, 0x38, // column type: "UInt8" (string, len 5)
+    0x07,                               // value = 7
 };
 
 /// Performs the handshake against kServerHello, then runs a Select that
@@ -337,4 +376,71 @@ TEST(ClientProtocol, ProfileInfoFlagsAcceptAnyNonZeroByte) {
     EXPECT_EQ(flags[0].second, 0u);
     EXPECT_EQ(flags[1].first, 0u);
     EXPECT_EQ(flags[1].second, 1u);
+}
+
+TEST(ClientProtocol, SelectCancelableStopsCallbacksAfterFalse) {
+    // Two responses on one connection. The server sends the three blocks of
+    // each response before it handles a Cancel packet.
+    std::vector<uint8_t> script = kServerHello;
+    for (size_t response = 0; response < 2; ++response) {
+        for (size_t block = 0; block < 3; ++block) {
+            script.insert(script.end(), kDataPacket.begin(), kDataPacket.end());
+        }
+        script.push_back(0x05); // packet type: ServerCodes::EndOfStream (varint)
+    }
+
+    auto written = std::make_shared<std::vector<uint8_t>>();
+    Client client(ScriptedClientOptions(), std::make_unique<RecordingSocketFactory>(script, written));
+
+    // Returns the number of bytes that the client wrote for the query.
+    auto select = [&](bool keep_going, size_t& data_calls, size_t& cancelable_calls) {
+        Query query("SELECT 1");
+        query.OnData([&data_calls](const Block&) { ++data_calls; });
+        query.OnDataCancelable([&cancelable_calls, keep_going](const Block&) {
+            ++cancelable_calls;
+            return keep_going;
+        });
+        const size_t written_before = written->size();
+        client.Execute(query);
+        return written->size() - written_before;
+    };
+
+    size_t data_calls = 0;
+    size_t cancelable_calls = 0;
+    const size_t cancelled_size = select(false, data_calls, cancelable_calls);
+    EXPECT_EQ(data_calls, 1u);
+    EXPECT_EQ(cancelable_calls, 1u);
+
+    // The cancellation applies to one query only.
+    data_calls = 0;
+    cancelable_calls = 0;
+    const size_t full_size = select(true, data_calls, cancelable_calls);
+    EXPECT_EQ(data_calls, 3u);
+    EXPECT_EQ(cancelable_calls, 3u);
+
+    // The only difference between the two queries is one Cancel packet (1 byte).
+    EXPECT_EQ(cancelled_size, full_size + 1);
+}
+
+TEST(ClientProtocol, ResetConnectionClearsCancellation) {
+    std::vector<uint8_t> script = kServerHello;
+    script.insert(script.end(), kDataPacket.begin(), kDataPacket.end());
+    script.push_back(0x05); // packet type: ServerCodes::EndOfStream (varint)
+
+    Client client(ScriptedClientOptions(), std::make_unique<ScriptedSocketFactory>(script));
+
+    Query cancelled("SELECT 1");
+    cancelled.OnDataCancelable([](const Block&) { return false; });
+    client.BeginSelect(cancelled);
+    ASSERT_TRUE(client.NextBlock().has_value());
+
+    // Drop the cancelled query before the end of its response.
+    client.ResetConnection();
+
+    size_t calls = 0;
+    client.SelectCancelable("SELECT 1", [&calls](const Block&) {
+        ++calls;
+        return true;
+    });
+    EXPECT_EQ(calls, 1u);
 }

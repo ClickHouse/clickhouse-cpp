@@ -318,6 +318,9 @@ private:
     ServerInfo server_info_;
 
     State state_ = State::Idle;
+
+    // True after OnDataCancelable() of the current query returned false.
+    bool query_cancelled_ = false;
 };
 
 ClientOptions modifyClientOptions(ClientOptions opts)
@@ -611,6 +614,7 @@ void Client::Impl::Ping() {
 void Client::Impl::ResetConnection() {
     InitializeStreams(socket_factory_->connect(options_, current_endpoint_.value()));
     state_ = State::Idle;
+    query_cancelled_ = false;
 
     if (!Handshake()) {
         throw ProtocolError("fail to connect to " + options_.host);
@@ -798,6 +802,7 @@ void Client::Impl::ResetState()
     state_ = State::Idle;
     query_ = {};
     events_ = nullptr;
+    query_cancelled_ = false;
 }
 
 bool Client::Impl::ReadBlock(InputStream& input, Block* block) {
@@ -892,9 +897,12 @@ bool Client::Impl::ReceiveData(Block & block) {
         }
     }
 
-    if (events_) {
+    // The server can send more blocks before it handles Cancel. Read them, but
+    // do not give them to the callbacks of the cancelled query.
+    if (events_ && !query_cancelled_) {
         events_->OnData(block);
         if (!events_->OnDataCancelable(block)) {
+            query_cancelled_ = true;
             SendCancel();
         }
     }

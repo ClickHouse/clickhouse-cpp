@@ -269,7 +269,8 @@ public:
     void Select(const std::string& query, const std::string& query_id, SelectCallback cb);
 
     /// Executes a select query which can be canceled by returning false from
-    /// the data handler function \p cb.
+    /// the data handler function \p cb. After \p cb returns false, it is not
+    /// called again for this query.
     void SelectCancelable(const std::string& query, SelectCancelableCallback cb);
     void SelectCancelable(const std::string& query, const std::string& query_id, SelectCancelableCallback cb);
 
