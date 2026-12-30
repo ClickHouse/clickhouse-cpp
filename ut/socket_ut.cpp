@@ -87,7 +87,7 @@ TEST(Socketcase, connecttimeout) {
     using Clock = std::chrono::steady_clock;
 
     try {
-        NetworkAddress("::1", "19980");
+        NetworkAddress("100::1", "19980");
     } catch (const std::system_error& e) {
         GTEST_SKIP() << "missing IPv6 support";
     }
