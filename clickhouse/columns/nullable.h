@@ -4,8 +4,31 @@
 #include "numeric.h"
 
 #include <optional>
+#include <tuple>
 
 namespace clickhouse {
+
+template <typename... Columns>
+class ColumnTupleT;
+
+namespace detail {
+
+// The server reads the nested value even when the null flag is set.
+template <typename ColumnType>
+struct NullPlaceholder {
+    static auto Get() {
+        return std::decay_t<decltype(std::declval<ColumnType>().At(0))>{};
+    }
+};
+
+template <typename... Columns>
+struct NullPlaceholder<ColumnTupleT<Columns...>> {
+    static auto Get() {
+        return typename ColumnTupleT<Columns...>::ValueType{NullPlaceholder<Columns>::Get()...};
+    }
+};
+
+} // namespace detail
 
 /**
  * Represents column of Nullable(T).
@@ -100,7 +123,7 @@ public:
             if (value.has_value()) {
                 typed_nested_data_->Append(std::move(*value));
             } else {
-                typed_nested_data_->Append(typename ValueType::value_type{});
+                typed_nested_data_->Append(detail::NullPlaceholder<NestedColumnType>::Get());
             }
         } catch (...) {
             Nulls()->template As<ColumnUInt8>()->Erase(Size() - 1);

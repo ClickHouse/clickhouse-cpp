@@ -3,6 +3,7 @@
 #include <clickhouse/columns/date.h>
 #include <clickhouse/columns/enum.h>
 #include <clickhouse/columns/factory.h>
+#include <clickhouse/columns/json.h>
 #include <clickhouse/columns/lowcardinality.h>
 #include <clickhouse/columns/nullable.h>
 #include <clickhouse/columns/numeric.h>
@@ -409,6 +410,34 @@ TEST(ColumnsCase, JSONAppend) {
     ASSERT_EQ(col->At(0), expected);
     ASSERT_EQ(col->At(1), expected);
     ASSERT_EQ(col->At(2), "11");
+}
+
+TEST(ColumnsCase, NullableTupleJSON) {
+    using Tuple = ColumnTupleT<ColumnInt32, ColumnString, ColumnJSON>;
+    auto tuple = std::make_shared<Tuple>(std::make_tuple(
+        std::make_shared<ColumnInt32>(), std::make_shared<ColumnString>(), std::make_shared<ColumnJSON>()));
+    ColumnNullableT<Tuple> column(tuple);
+
+    column.Append(std::nullopt);
+    column.Append(Tuple::ValueType{7, "text", R"({"a":1})"});
+
+    ASSERT_TRUE(column.IsNull(0));
+    EXPECT_EQ(tuple->At(0), (Tuple::ValueType{0, "", "{}"}));
+    ASSERT_FALSE(column.IsNull(1));
+    EXPECT_EQ(tuple->At(1), (Tuple::ValueType{7, "text", R"({"a":1})"}));
+}
+
+TEST(ColumnsCase, NullableNestedTupleJSON) {
+    using Inner = ColumnTupleT<ColumnJSON>;
+    using Outer = ColumnTupleT<Inner>;
+    auto json = std::make_shared<ColumnJSON>();
+    auto inner = std::make_shared<Inner>(std::make_tuple(json));
+    ColumnNullableT<Outer> column(std::make_tuple(inner));
+
+    column.Append(std::nullopt);
+
+    ASSERT_TRUE(column.IsNull(0));
+    EXPECT_EQ(json->At(0), "{}");
 }
 
 TEST(ColumnsCase, TupleAppend){
