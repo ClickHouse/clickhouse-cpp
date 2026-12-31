@@ -17,7 +17,7 @@ namespace clickhouse {
  *
  * ClickHouse does not accept empty strings as JSON; it requires an empty object ({}).
  * For nullable columns, each row marked a NULL must contain {}.
- * For convenience `clickhouse::ColumnNullableT<ColumnJSON>` automatically inserts {} for NULL rows.
+ * ColumnNullableT inserts {} for JSON fields in NULL rows, including fields in typed tuples.
  */
 class ColumnJSON : public Column {
 public:
@@ -70,18 +70,10 @@ private:
 };
 
 template <>
-inline void ColumnNullableT<ColumnJSON>::Append(std::optional<std::string_view> value) {
-    ColumnNullable::Append(!value.has_value());
-    try {
-        if (value.has_value()) {
-            typed_nested_data_->Append(*value);
-        } else {
-            typed_nested_data_->Append(std::string_view("{}"));
-        }
-    } catch (...) {
-        Nulls()->AsStrict<ColumnUInt8>()->Erase(Size() - 1);
-        throw;
+struct detail::NullPlaceholder<ColumnJSON> {
+    static constexpr std::string_view Get() {
+        return "{}";
     }
-}
+};
 
 }
