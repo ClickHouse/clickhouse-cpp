@@ -1,5 +1,6 @@
 #include <clickhouse/columns/bool.h>
 #include <clickhouse/columns/date.h>
+#include <clickhouse/columns/enum.h>
 #include <clickhouse/columns/factory.h>
 #include <clickhouse/columns/json.h>
 #include <clickhouse/columns/lowcardinality.h>
@@ -297,6 +298,50 @@ TEST(CreateColumnByType, DateTime) {
     ASSERT_EQ(CreateColumnByType("DateTime64(3, 'UTC')")->As<ColumnDateTime64>()->Timezone(), "UTC");
     ASSERT_EQ(CreateColumnByType("DateTime('Etc/Can\\'t')")->As<ColumnDateTime>()->Timezone(), "Etc/Can't");
     ASSERT_EQ(CreateColumnByType("DateTime64(3, 'A\\\\B')")->As<ColumnDateTime64>()->Timezone(), "A\\B");
+}
+
+TEST(CreateColumnByType, EnumLiteralLabels) {
+    for (const auto* name : {"Enum8(x'61' = 5)", "Enum8(X'61' = 5)",
+                             "Enum8(b'01100001' = 5)", "Enum8(B'01100001' = 5)"}) {
+        SCOPED_TRACE(name);
+        auto col = CreateColumnByType(name);
+        ASSERT_NE(nullptr, col);
+        auto e = col->As<ColumnEnum8>();
+        ASSERT_NE(nullptr, e);
+        e->Append("a");
+        EXPECT_EQ(5, e->At(0));
+        EXPECT_THROW(e->Append("61"), std::out_of_range);
+    }
+}
+
+TEST(CreateColumnByType, EnumLiteralBytes) {
+    auto col = CreateColumnByType("Enum8(x'161' = 1, b'001100010' = 2, X'6300' = 3, b'' = 4)");
+    ASSERT_NE(nullptr, col);
+    const auto* type = col->Type()->As<EnumType>();
+    ASSERT_NE(nullptr, type);
+    EXPECT_EQ(std::string("\1a", 2), type->GetEnumName(1));
+    EXPECT_EQ("b", type->GetEnumName(2));
+    EXPECT_EQ(std::string("c\0", 2), type->GetEnumName(3));
+    EXPECT_EQ("", type->GetEnumName(4));
+}
+
+TEST(CreateColumnByType, EnumLiteralValues) {
+    auto col = CreateColumnByType("Enum8('a' = 0x5, 'b' = -0X5, 'c' = 0b110, 'd' = +7, 'e' = 1_0, 'f' = 011)");
+    ASSERT_NE(nullptr, col);
+    const std::vector<Type::EnumItem> items = {{"a", 5}, {"b", -5}, {"c", 6}, {"d", 7}, {"e", 10}, {"f", 11}};
+    EXPECT_TRUE(col->Type()->IsEqual(Type::CreateEnum8(items)));
+
+    col = CreateColumnByType("Array(Nullable(Enum16(X'6162' = 0x1_00, B'1100011' = -0B100)))");
+    ASSERT_NE(nullptr, col);
+    EXPECT_EQ("Array(Nullable(Enum16('c' = -4, 'ab' = 256)))", col->Type()->GetName());
+}
+
+TEST(CreateColumnByType, InvalidEnumLiterals) {
+    for (const auto* name : {"Enum8(x'gg' = 1)", "Enum8(b'12' = 1)", "Enum8('a' = 0x)",
+                             "Enum8('a' = 0b102)", "Enum8('a' = 1__0)", "Enum8('a' = 1_)"}) {
+        SCOPED_TRACE(name);
+        EXPECT_EQ(nullptr, CreateColumnByType(name));
+    }
 }
 
 TEST(CreateColumnByType, EnumEscapedNames) {

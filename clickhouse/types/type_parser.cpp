@@ -168,6 +168,31 @@ bool ValidateAST(const TypeAst& ast) {
 }
 
 
+static int LiteralBase(char prefix) {
+    switch (prefix) {
+        case 'x': case 'X': return 16;
+        case 'b': case 'B': return 2;
+        default: return 10;
+    }
+}
+
+static bool DecodeEnumLabel(const char* first, const char* last, int base, std::string& label) {
+    const size_t width = base == 16 ? 2 : 8;
+    label.clear();
+    while (first != last) {
+        // A partial byte comes first. ClickHouse skips a zero binary partial byte.
+        const size_t remainder = (last - first) % width;
+        const char* next = first + (remainder ? remainder : width);
+        unsigned char byte;
+        const auto [ptr, ec] = std::from_chars(first, next, byte, base);
+        if (ec != std::errc() || ptr != next) return false;
+        if (base != 2 || !remainder || byte != 0 || next == last)
+            label += static_cast<char>(byte);
+        first = next;
+    }
+    return true;
+}
+
 TypeParser::TypeParser(const StringView& name)
     : cur_(name.data())
     , end_(name.data() + name.size())
@@ -185,11 +210,12 @@ bool TypeParser::Parse(TypeAst* type) {
     do {
         const Token & token = NextToken();
         switch (token.type) {
+            case Token::String:
             case Token::QuotedString:
             {
                 type_->meta = TypeAst::Terminal;
-                if (token.value.length() < 1)
-                    type_->value_string = {};
+                if (token.type == Token::String)
+                    type_->value_string = token.value.to_string();
                 else
                     type_->value_string = token.value.substr(1, token.value.length() - 2).to_string();
                 type_->code = Type::String;
@@ -209,15 +235,11 @@ bool TypeParser::Parse(TypeAst* type) {
                 break;
             case Token::Number: {
                 type_->meta = TypeAst::Number;
-                const char* last     = token.value.data() + token.value.size();
-                const auto [ptr, ec] = std::from_chars(token.value.data(), last, type_->value);
+                const char* last = token.value.data() + token.value.size();
+                const auto [ptr, ec] = std::from_chars(token.value.data(), last, type_->value, token.base);
                 if (ec != std::errc() || ptr != last) return false;
                 break;
             }
-            case Token::String:
-                type_->meta = TypeAst::String;
-                type_->value_string = std::string(token.value);
-                break;
             case Token::LPar:
                 if (open_elements_.size() > kMaxNestingDepth) return false;
                 type_->elements.emplace_back(TypeAst());
@@ -329,14 +351,34 @@ TypeParser::Token TypeParser::NextToken() {
             default: {
                 const char* st = cur_;
 
-                if (*cur_ == '\'') {
-                    for (st = ++cur_; cur_ < end_; ++cur_) {
-                        if (*cur_ == '\'') {
-                            return Token{Token::String, StringView(st, cur_++ - st)};
+                const bool in_enum = open_elements_.top()->meta == TypeAst::Enum;
+                if (in_enum && end_ - cur_ >= 2 && cur_[1] == '\'' && LiteralBase(*cur_) != 10) {
+                    const char* close = std::find(cur_ + 2, end_, '\'');
+                    if (close == end_ || !DecodeEnumLabel(cur_ + 2, close, LiteralBase(*cur_), scratch_))
+                        return Token{Token::Invalid, StringView()};
+                    cur_ = close + 1;
+                    return Token{Token::String, StringView(scratch_)};
+                }
+
+                if (in_enum && (isdigit(*cur_) || *cur_ == '+' || *cur_ == '-')) {
+                    scratch_.clear();
+                    if (*cur_ == '-') scratch_ += '-';
+                    if (*cur_ == '+' || *cur_ == '-') ++cur_;
+                    const int base = end_ - cur_ >= 2 && *cur_ == '0' ? LiteralBase(cur_[1]) : 10;
+                    if (base != 10) cur_ += 2;
+
+                    const char* digits = cur_;
+                    for (; cur_ < end_; ++cur_) {
+                        if (*cur_ == '_') {
+                            if (cur_ == digits || cur_ + 1 == end_ || !isalnum(static_cast<unsigned char>(cur_[1])))
+                                return Token{Token::Invalid, StringView()};
+                        } else if (isalnum(static_cast<unsigned char>(*cur_))) {
+                            scratch_ += *cur_;
+                        } else {
+                            break;
                         }
                     }
-
-                    return Token{Token::Invalid, StringView()};
+                    return Token{Token::Number, StringView(scratch_), base};
                 }
 
                 if (isalpha(*cur_) || *cur_ == '_') {
