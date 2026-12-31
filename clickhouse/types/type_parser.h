@@ -68,6 +68,7 @@ class TypeParser {
 
         Type type;
         StringView value;
+        int base = 10;
     };
 
 public:
