@@ -951,6 +951,22 @@ TEST(ColumnsCase, UInt128) {
     EXPECT_EQ(UInt128(0), col->At(4));
 }
 
+TEST(ColumnsCase, AppendInt256Literals) {
+    ColumnInt256 signed_values;
+    signed_values.Append(0);
+    signed_values.Append(-1);
+    signed_values.Append(UINT64_MAX);
+    EXPECT_EQ(Int256{}, signed_values.At(0));
+    EXPECT_EQ(Int256{-1}, signed_values.At(1));
+    EXPECT_EQ(Int256({UINT64_MAX, 0, 0, 0}), signed_values.At(2));
+
+    ColumnUInt256 unsigned_values;
+    unsigned_values.Append(0ULL);
+    unsigned_values.Append(UINT64_MAX);
+    EXPECT_EQ(UInt256{}, unsigned_values.At(0));
+    EXPECT_EQ(UInt256({UINT64_MAX, 0, 0, 0}), unsigned_values.At(1));
+}
+
 TEST(ColumnsCase, ColumnIPv4)
 {
     // TODO: split into proper method-level unit-tests

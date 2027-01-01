@@ -1,8 +1,14 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <ostream>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 #if CH_USE_ABSEIL_FOR_BIGNUM
 #define CH_ABSEIL_BIGNUM_DEPRECATED \
@@ -45,11 +51,6 @@ using UInt128 = absl::uint128;
 } // namespace clickhouse
 
 #else
-
-#include <cstddef>
-#include <limits>
-#include <ostream>
-#include <type_traits>
 
 namespace clickhouse {
 
@@ -150,19 +151,69 @@ static_assert(std::is_trivially_copyable_v<UInt128>,
 static_assert(std::is_trivially_copyable_v<Int128>,
               "Int128 must be trivially copyable for raw wire serialization");
 
-#if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__)
-static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__,
-              "The fallback Int128/UInt128 raw serialization only supports little-endian hosts");
-#endif
-
 } // namespace clickhouse
 
 #endif
 
 namespace clickhouse {
 
+// The native format stores the least significant limb first. Signed values
+// use two's complement. Both types have the same layout in both API modes.
+template <bool Signed>
+struct Integer256 {
+    std::array<uint64_t, 4> limbs{};
+
+    constexpr Integer256() = default;
+    explicit constexpr Integer256(std::array<uint64_t, 4> words) : limbs(words) {}
+
+    template <typename T, std::enable_if_t<std::is_integral_v<T> && sizeof(T) <= 8, int> = 0>
+    constexpr Integer256(T value) {
+        limbs[0] = static_cast<uint64_t>(value);
+        if constexpr (std::is_signed_v<T>) {
+            if (value < 0) {
+                limbs[1] = limbs[2] = limbs[3] = UINT64_MAX;
+            }
+        }
+    }
+
+    bool operator==(const Integer256& other) const { return limbs == other.limbs; }
+    bool operator!=(const Integer256& other) const { return !(*this == other); }
+
+    bool operator<(const Integer256& other) const {
+        if constexpr (Signed) {
+            if ((limbs.back() ^ other.limbs.back()) >> 63) {
+                return limbs.back() >> 63;
+            }
+        }
+        return std::lexicographical_compare(limbs.rbegin(), limbs.rend(),
+                                            other.limbs.rbegin(), other.limbs.rend());
+    }
+
+    bool operator>(const Integer256& other) const { return other < *this; }
+    bool operator<=(const Integer256& other) const { return !(other < *this); }
+    bool operator>=(const Integer256& other) const { return !(*this < other); }
+};
+
+using Int256 = Integer256<true>;
+using UInt256 = Integer256<false>;
+
+static_assert(sizeof(Int256) == 32 && std::is_trivially_copyable_v<Int256>);
+static_assert(sizeof(UInt256) == 32 && std::is_trivially_copyable_v<UInt256>);
+#if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__)
+static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__,
+              "Wide integer raw serialization only supports little-endian hosts");
+#endif
+
+std::ostream& operator<<(std::ostream& os, const Int256& value);
+std::ostream& operator<<(std::ostream& os, const UInt256& value);
+
 class Bignum {
 public:
+
+    static Int256 StringToInt256(std::string_view str);
+    static UInt256 StringToUInt256(std::string_view str);
+    static std::string Int256ToString(const Int256& value);
+    static std::string UInt256ToString(const UInt256& value);
 
     CH_ABSEIL_BIGNUM_DEPRECATED static Int128 StringToInt128(std::string_view str);
     CH_ABSEIL_BIGNUM_DEPRECATED static UInt128 StringToUInt128(std::string_view str);
@@ -297,3 +348,34 @@ public:
 } // namespace std
 
 #endif
+
+namespace std {
+
+template <bool Signed>
+class numeric_limits<clickhouse::Integer256<Signed>>
+    : public numeric_limits<conditional_t<Signed, int64_t, uint64_t>> {
+    using Value = clickhouse::Integer256<Signed>;
+
+public:
+    static constexpr int digits = Signed ? 255 : 256;
+    static constexpr int digits10 = Signed ? 76 : 77;
+
+    static constexpr Value max() noexcept {
+        constexpr uint64_t high = Signed ? INT64_MAX : UINT64_MAX;
+        return Value({UINT64_MAX, UINT64_MAX, UINT64_MAX, high});
+    }
+
+    static constexpr Value min() noexcept {
+        return Value({0, 0, 0, Signed ? uint64_t{1} << 63 : 0});
+    }
+
+    static constexpr Value lowest() noexcept { return min(); }
+    static constexpr Value epsilon() noexcept { return {}; }
+    static constexpr Value round_error() noexcept { return {}; }
+    static constexpr Value infinity() noexcept { return {}; }
+    static constexpr Value quiet_NaN() noexcept { return {}; }
+    static constexpr Value signaling_NaN() noexcept { return {}; }
+    static constexpr Value denorm_min() noexcept { return {}; }
+};
+
+} // namespace std

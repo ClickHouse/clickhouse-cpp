@@ -439,6 +439,12 @@ std::ostream& operator<<(std::ostream& ostr, const ItemView& item_view) {
         case Type::UInt128:
             ostr << item_view.get<UInt128>();
             break;
+        case Type::Int256:
+            ostr << item_view.get<Int256>();
+            break;
+        case Type::UInt256:
+            ostr << item_view.get<UInt256>();
+            break;
         case Type::Decimal: {
             if (item_view.data.size() == sizeof(int32_t)) {
                 ostr << item_view.get<int32_t>();

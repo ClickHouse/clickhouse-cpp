@@ -1,7 +1,7 @@
 // Server round-trip tests for LowCardinality over all supported inner types:
 //
 //     String, FixedString (originally supported)
-//     Int8/16/32/64/128, UInt8/16/32/64/128, Float32/64,
+//     Int8/16/32/64/128/256, UInt8/16/32/64/128/256, Float32/64,
 //     Date, Date32, DateTime, IPv4, IPv6, UUID (added later)
 //
 // Every type is tested twice, once as LowCardinality(T) and once as
@@ -119,6 +119,8 @@ using LowCardinalityTestCases = ::testing::Types<
 
     TestCase<ColumnInt128,  &MakeInt128s>,
     TestCase<ColumnUInt128, &MakeUInt128s>,
+    TestCase<ColumnInt256,  &MakeInt256s<Int256>>,
+    TestCase<ColumnUInt256, &MakeInt256s<UInt256>>,
 
     TestCase<ColumnFloat32, &MakeNumbers<float>>,
     TestCase<ColumnFloat64, &MakeNumbers<double>>,

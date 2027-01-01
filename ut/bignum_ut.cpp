@@ -1,3 +1,5 @@
+#include "bignum_samples.h"
+#include <clickhouse/exceptions.h>
 #include <clickhouse/types/bignum.h>
 #include <gtest/gtest.h>
 
@@ -7,6 +9,9 @@
 using clickhouse::Bignum;
 using clickhouse::Int128;
 using clickhouse::UInt128;
+using clickhouse::Int256;
+using clickhouse::UInt256;
+using clickhouse::ValidationError;
 
 // These tests exercise the comparison operators for the wide integer types. Both are provided
 // natively by Abseil and by the fallback implementation in bignum.h, so the tests are expected
@@ -190,3 +195,36 @@ TEST(BignumCompare, UInt128CastToNative) {
     }
 }
 #endif
+
+TEST(BignumCompare, Int256) {
+    static_assert(std::numeric_limits<Int256>::is_signed);
+    static_assert(!std::numeric_limits<UInt256>::is_signed);
+    static_assert(std::numeric_limits<Int256>::digits10 == 76);
+    static_assert(std::numeric_limits<UInt256>::digits10 == 77);
+    static_assert(!std::numeric_limits<Int256>::has_infinity);
+    const auto min = std::numeric_limits<Int256>::min();
+    const auto max = std::numeric_limits<Int256>::max();
+    EXPECT_LT(min, Int256{-1});
+    EXPECT_LT(Int256{-1}, Int256{0});
+    EXPECT_GT(max, Int256{UINT64_MAX});
+    EXPECT_LT(UInt256({UINT64_MAX, 0, 0, 0}), UInt256({0, 1, 0, 0}));
+    EXPECT_GT(std::numeric_limits<UInt256>::max(), UInt256(max.limbs));
+}
+
+TEST(BignumString, Int256PublicApi) {
+    EXPECT_EQ(std::numeric_limits<Int256>::min(), Bignum::StringToInt256(INT256_MIX_STR));
+    EXPECT_EQ(std::numeric_limits<Int256>::max(), Bignum::StringToInt256(INT256_MAX_STR));
+    EXPECT_EQ(std::numeric_limits<UInt256>::max(), Bignum::StringToUInt256(UINT256_MAX_STR));
+    EXPECT_EQ(INT256_MIX_STR, Bignum::Int256ToString(std::numeric_limits<Int256>::min()));
+    EXPECT_EQ(UINT256_MAX_STR, Bignum::UInt256ToString(std::numeric_limits<UInt256>::max()));
+    EXPECT_EQ("-1", Bignum::Int256ToString(Int256{-1}));
+    EXPECT_EQ("0", Bignum::UInt256ToString(UInt256{}));
+
+    const UInt256 high_bit({0, 0, 1, 0});
+    EXPECT_EQ(high_bit, Bignum::StringToUInt256("340282366920938463463374607431768211456"));
+    EXPECT_THROW(Bignum::StringToUInt256("-1"), ValidationError);
+    EXPECT_THROW(Bignum::StringToInt256("1.5"), ValidationError);
+    EXPECT_THROW(Bignum::StringToInt256(UINT256_MAX_STR), ValidationError);
+    EXPECT_THROW(Bignum::StringToInt256(INT256_MIX_STR "0"), ValidationError);
+    EXPECT_THROW(Bignum::StringToUInt256(UINT256_MAX_STR "0"), ValidationError);
+}

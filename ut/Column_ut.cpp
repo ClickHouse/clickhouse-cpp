@@ -230,6 +230,8 @@ using TestCases = ::testing::Types<
 
     GenericColumnTestCase<ColumnInt128, &makeColumn<ColumnInt128>, clickhouse::Int128, &MakeInt128s>,
     GenericColumnTestCase<ColumnUInt128, &makeColumn<ColumnUInt128>, clickhouse::UInt128, &MakeUInt128s>,
+    GenericColumnTestCase<ColumnInt256, &makeColumn<ColumnInt256>, clickhouse::Int256, &MakeInt256s<clickhouse::Int256>>,
+    GenericColumnTestCase<ColumnUInt256, &makeColumn<ColumnUInt256>, clickhouse::UInt256, &MakeInt256s<clickhouse::UInt256>>,
     GenericColumnTestCase<ColumnUUID, &makeColumn<ColumnUUID>, clickhouse::UUID, &MakeUUIDs>,
 
     DecimalColumnTestCase<ColumnDecimal, 18, 0>,

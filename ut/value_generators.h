@@ -10,6 +10,7 @@
 #include <random>
 #include <algorithm>
 #include <iterator>
+#include <limits>
 #include <type_traits>
 
 inline in_addr MakeIPv4(uint32_t ip) {
@@ -44,6 +45,12 @@ std::vector<in6_addr> MakeIPv6s();
 std::vector<clickhouse::UUID> MakeUUIDs();
 std::vector<clickhouse::Int128> MakeInt128s();
 std::vector<clickhouse::UInt128> MakeUInt128s();
+
+template <typename T>
+std::vector<T> MakeInt256s() {
+    return {std::numeric_limits<T>::min(), -1, 0, 1, T({1, 2, 3, 4}), std::numeric_limits<T>::max()};
+}
+
 std::vector<clickhouse::Int128> MakeDecimals(size_t precision, size_t scale);
 
 template <typename T, std::enable_if_t<std::is_integral<T>::value, bool> = true>

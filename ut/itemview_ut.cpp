@@ -38,6 +38,8 @@ TEST(ItemView, StorableTypes) {
     TEST_ITEMVIEW_TYPE_VALUES(Type::Code::Int32, int32_t);
     TEST_ITEMVIEW_TYPE_VALUES(Type::Code::Int64, int64_t);
     TEST_ITEMVIEW_TYPE_VALUES(Type::Code::Int128, Int128);
+    TEST_ITEMVIEW_TYPE_VALUES(Type::Code::Int256, Int256);
+    TEST_ITEMVIEW_TYPE_VALUES(Type::Code::UInt256, UInt256);
 
     TEST_ITEMVIEW_TYPE_VALUES(Type::Code::UInt8,  uint8_t);
     TEST_ITEMVIEW_TYPE_VALUES(Type::Code::UInt16, uint16_t);
@@ -118,6 +120,8 @@ TEST(ItemView, TypeSizeMismatch) {
     EXPECT_ITEMVIEW_ERROR(Type::Code::Int128, int16_t);
     EXPECT_ITEMVIEW_ERROR(Type::Code::Int128, int32_t);
     EXPECT_ITEMVIEW_ERROR(Type::Code::Int128, int64_t);
+    EXPECT_ITEMVIEW_ERROR(Type::Code::Int256, Int128);
+    EXPECT_ITEMVIEW_ERROR(Type::Code::UInt256, UInt128);
 
     EXPECT_ITEMVIEW_ERROR(Type::Code::UInt8,  int16_t);
     EXPECT_ITEMVIEW_ERROR(Type::Code::UInt8,  int32_t);

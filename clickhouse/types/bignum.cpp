@@ -14,27 +14,13 @@ using clickhouse::ValidationError;
 
 namespace {
 
-std::array<uint32_t, 4> Int64LimbsToInt32(std::array<uint64_t, 2> limbs)
-{
-    std::array<uint32_t, 4> ret{0};
-    ret[0] = static_cast<uint32_t>(limbs[0] & 0xFFFFFFFFUL);
-    ret[1] = static_cast<uint32_t>(limbs[0] >> 32);
-    ret[2] = static_cast<uint32_t>(limbs[1] & 0xFFFFFFFFUL);
-    ret[3] = static_cast<uint32_t>(limbs[1] >> 32);
-    return ret;
-}
-
-std::array<uint64_t, 2> Int32LimbsToInt64(std::array<uint32_t, 4> limbs)
-{
-    std::array<uint64_t, 2> ret{0};
-    ret[0] = ((uint64_t)limbs[0] | (uint64_t)limbs[1] << 32);
-    ret[1] = ((uint64_t)limbs[2] | (uint64_t)limbs[3] << 32);
-    return ret;
-}
-
 template <size_t W>
-std::string Int64LimbsToStr(std::array<uint64_t, W> limbs, SignMode mode) {
-    auto limbs_32 = Int64LimbsToInt32(limbs);
+std::string Int64LimbsToStr(const std::array<uint64_t, W>& limbs, SignMode mode) {
+    std::array<uint32_t, W * 2> limbs_32;
+    for (size_t i = 0; i < W; ++i) {
+        limbs_32[2 * i] = static_cast<uint32_t>(limbs[i]);
+        limbs_32[2 * i + 1] = static_cast<uint32_t>(limbs[i] >> 32);
+    }
     constexpr size_t buffer_size = limb_arr_str_len(limbs_32.size());
     static_assert(buffer_size > 0);
     std::array<char, buffer_size> buffer{0};
@@ -50,13 +36,18 @@ std::array<uint64_t, W> StringToInt64Limbs(std::string_view str, SignMode mode) 
         case StatusCode::OK:
             break;
         case StatusCode::TOO_LARGE:
-            throw ValidationError("string \"" + std::string(str) + "\" is too big for 128-bit integer");
+            throw ValidationError("string \"" + std::string(str) + "\" is too big for "
+                                  + std::to_string(W * 64) + "-bit integer");
         case StatusCode::BAD_ARGUMENT:
         case StatusCode::BAD_STRING:
-            throw ValidationError("cannot convert string \"" + std::string(str) + "\" to 128-bit integer");
-            break;
+            throw ValidationError("cannot convert string \"" + std::string(str) + "\" to "
+                                  + std::to_string(W * 64) + "-bit integer");
     }
-    return Int32LimbsToInt64(limbs);
+    std::array<uint64_t, W> result;
+    for (size_t i = 0; i < W; ++i) {
+        result[i] = limbs[2 * i] | (uint64_t{limbs[2 * i + 1]} << 32);
+    }
+    return result;
 }
 
 } // anonymous namespace
@@ -83,6 +74,30 @@ Int128 Bignum::StringToInt128(std::string_view str) {
 UInt128 Bignum::StringToUInt128(std::string_view str) {
     auto ret = StringToInt64Limbs<2>(str, SignMode::UNSIGNED);
     return MakeUInt128(ret[1], ret[0]);
+}
+
+Int256 Bignum::StringToInt256(std::string_view str) {
+    return Int256(StringToInt64Limbs<4>(str, SignMode::SIGNED));
+}
+
+UInt256 Bignum::StringToUInt256(std::string_view str) {
+    return UInt256(StringToInt64Limbs<4>(str, SignMode::UNSIGNED));
+}
+
+std::string Bignum::Int256ToString(const Int256& value) {
+    return Int64LimbsToStr(value.limbs, SignMode::SIGNED);
+}
+
+std::string Bignum::UInt256ToString(const UInt256& value) {
+    return Int64LimbsToStr(value.limbs, SignMode::UNSIGNED);
+}
+
+std::ostream& operator<<(std::ostream& os, const Int256& value) {
+    return os << Bignum::Int256ToString(value);
+}
+
+std::ostream& operator<<(std::ostream& os, const UInt256& value) {
+    return os << Bignum::UInt256ToString(value);
 }
 
 } // namespace clickhouse

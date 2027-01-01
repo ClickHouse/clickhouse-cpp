@@ -389,7 +389,7 @@ INSTANTIATE_TEST_SUITE_P(Basic, CreateColumnByTypeWithName, ::testing::Values(
     "Int8", "Int16", "Int32", "Int64",
     "UInt8", "UInt16", "UInt32", "UInt64",
     "String", "Date", "DateTime",
-    "UUID", "Int128", "UInt128"
+    "UUID", "Int128", "UInt128", "Int256", "UInt256"
 ));
 #if !CH_MAP_BOOL_TO_UINT8
 INSTANTIATE_TEST_SUITE_P(BasicBool, CreateColumnByTypeWithName, ::testing::Values("Bool"));
@@ -401,6 +401,8 @@ INSTANTIATE_TEST_SUITE_P(Parametrized, CreateColumnByTypeWithName,
                                            "Enum16('ONE' = 1, 'TWO' = 2, 'THREE' = 3, 'FOUR' = 4)"));
 
 INSTANTIATE_TEST_SUITE_P(Nested, CreateColumnByTypeWithName, ::testing::Values(
+    "Array(Nullable(Int256))",
+    "LowCardinality(Nullable(UInt256))",
     "Nullable(FixedString(10000))",
     "LowCardinality(String)",
     "LowCardinality(FixedString(10000))",
