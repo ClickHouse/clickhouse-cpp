@@ -109,6 +109,7 @@ TEST(Live, RenderMatchesServer) {
     const std::vector<std::string> exprs = {
         "toInt8(-1), toUInt8(255), toInt64(-9223372036854775808), toUInt64(18446744073709551615)",
         "toInt128(-170141183460469231731687303715884105728), toUInt128(340282366920938463463374607431768211455)",
+        "toInt256('-340282366920938463463374607431768211457'), [toNullable(toUInt256('340282366920938463463374607431768211456')), NULL]",
         "arrayJoin([1e15, 1e21, 1.5e-7, 0.1 + 0.2, nan, inf, -inf, -0.])",
         "toFloat32(0.1), toFloat32(3.4028235e38), toFloat32(-1.5e-7)",
         "toDecimal32(1.50, 2), toDecimal64(-0.001, 5), toDecimal128(100, 3), toDecimal128('-12345678901234567890.123', 10)",
@@ -138,6 +139,7 @@ TEST(Live, RenderMatchesServer) {
         "toLowCardinality('x'), toLowCardinality(toNullable('y')), [toLowCardinality('z')], CAST(NULL AS LowCardinality(Nullable(String)))",
         "CAST(tuple(NULL, 'a') AS Tuple(x LowCardinality(Nullable(String)), y LowCardinality(String)))",
         "toLowCardinality(toUInt32(7)), toLowCardinality(toDate('2020-01-01')), toLowCardinality(toFixedString('ab', 3))",
+        "toLowCardinality(toInt256(-7)), toLowCardinality(toNullable(toUInt256(42)))",
         "toTime('12:34:56'), toTime('-1:02:03'), toTime64('12:00:00.5', 3), toTime64('-00:00:01.25', 2)",
         "(1.5, 2.5)::Point, [(1, 2), (3, 4)]::Ring, [[(1, 2), (3, 4)]]::Polygon, [[[(1, 2)]]]::MultiPolygon",
         "number, toString(number) FROM numbers(3)",

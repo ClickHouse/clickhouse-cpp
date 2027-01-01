@@ -203,6 +203,14 @@ struct UInt128Fmt {
     void operator()(std::string& out, const UInt128& v, TextForm) const { out += Bignum::UInt128ToString(v); }
 };
 
+struct Int256Fmt {
+    void operator()(std::string& out, const Int256& v, TextForm) const { out += Bignum::Int256ToString(v); }
+};
+
+struct UInt256Fmt {
+    void operator()(std::string& out, const UInt256& v, TextForm) const { out += Bignum::UInt256ToString(v); }
+};
+
 struct Float32Fmt {
     void operator()(std::string& out, float v, TextForm) const { out += FormatFloat32(v); }
 };
@@ -513,6 +521,10 @@ std::unique_ptr<ValueWriter> MakeLowCardinalityWriter(const ColumnRef& column, c
             return LowCardinalityOf<ColumnInt128, Int128Fmt>(column, nullable);
         case Type::UInt128:
             return LowCardinalityOf<ColumnUInt128, UInt128Fmt>(column, nullable);
+        case Type::Int256:
+            return LowCardinalityOf<ColumnInt256, Int256Fmt>(column, nullable);
+        case Type::UInt256:
+            return LowCardinalityOf<ColumnUInt256, UInt256Fmt>(column, nullable);
         case Type::Float32:
             return LowCardinalityOf<ColumnFloat32, Float32Fmt>(column, nullable);
         case Type::Float64:
@@ -602,6 +614,10 @@ std::unique_ptr<ValueWriter> MakeValueWriter(const ColumnRef& column, const Rend
             return Typed<ColumnInt128, Int128Fmt>(column);
         case Type::UInt128:
             return Typed<ColumnUInt128, UInt128Fmt>(column);
+        case Type::Int256:
+            return Typed<ColumnInt256, Int256Fmt>(column);
+        case Type::UInt256:
+            return Typed<ColumnUInt256, UInt256Fmt>(column);
         case Type::Float32:
             return Typed<ColumnFloat32, Float32Fmt>(column);
         case Type::Float64:

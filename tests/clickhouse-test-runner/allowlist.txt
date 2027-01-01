@@ -6,8 +6,8 @@
 #   # <test>  # [<id>]                known failure of group <id> (see the end
 #                                     of this file); it does not run
 #
-# Running: 10004.
-# Known failures: 981 in 23 groups.
+# Running: 10062.
+# Known failures: 923 in 22 groups.
 
 00001_select_1
 00002_system_numbers
@@ -533,6 +533,7 @@
 00649_quantile_tdigest_negative
 00650_array_enumerate_uniq_with_tuples
 00653_monotonic_integer_cast
+00653_running_difference
 00660_optimize_final_without_partition
 00661_array_has_silviucpp
 00662_array_has_nullable
@@ -1381,6 +1382,7 @@
 01318_decrypt
 01318_encrypt
 01318_map_add_map_subtract
+01318_map_add_map_subtract_on_map_type
 01318_map_populate_series
 01318_parallel_final_stuck
 01319_query_formatting_in_server_log
@@ -1536,6 +1538,9 @@
 01433_hex_float
 01434_netloc_fuzz
 01435_lcm_overflow
+01440_big_int_arithm
+01440_big_int_least_greatest
+01440_big_int_shift
 01440_to_date_monotonicity
 01441_array_combinator
 01441_low_cardinality_array_index
@@ -1557,12 +1562,14 @@
 01456_modify_column_type_via_add_drop_update
 01457_compile_expressions_fuzzer
 01457_create_as_table_function_structure
+01457_int256_hashing
 01457_min_index_granularity_bytes_setting
 01457_order_by_limit
 01457_order_by_nulls_first
 01458_count_digits
 01458_is_decimal_overflow
 01458_named_tuple_millin
+01459_decimal_casts
 01459_default_value_of_argument_type_nullptr_dereference
 01460_allow_dollar_and_number_in_identifier
 01460_mark_inclusion_search_crash
@@ -1584,6 +1591,7 @@
 01473_event_time_microseconds
 01473_system_events_zeroes
 01474_decimal_scale_bug
+01475_fix_bigint_shift
 01475_mutation_with_if
 01475_read_subcolumns
 01475_read_subcolumns_2
@@ -1695,14 +1703,17 @@
 01548_with_totals_having
 01549_low_cardinality_materialized_view
 01549_low_cardinality_mv_fuzz
+01550_create_map_type
 01550_mutation_subquery
 01551_context_uaf
 01552_alter_name_collision
 01552_dict_fixedstring
 01552_impl_aggfunc_cloneresize
 01553_datetime64_comparison
+01554_bloom_filter_index_big_integer_uuid
 01554_interpreter_integer_float
 01555_or_fill
+01556_accurate_cast_or_null
 01556_explain_select_with_union_query
 01556_if_null
 01557_max_parallel_replicas_no_sample
@@ -1753,6 +1764,7 @@
 01600_multiple_left_join_with_aliases
 01600_remerge_sort_lowered_memory_bytes_ratio
 01600_select_in_different_types
+01601_accurate_cast
 01602_array_aggregation
 01602_modified_julian_day_msan
 01602_runningConcurrency
@@ -2001,6 +2013,7 @@
 01739_index_hint
 01744_tuple_cast_to_map_bugfix
 01745_alter_delete_view
+01746_convert_type_with_default
 01746_extract_text_from_html
 01746_lc_values_format_bug
 01746_test_for_tupleElement_must_be_constant_issue
@@ -2144,6 +2157,7 @@
 01856_create_function
 01861_explain_pipeline
 01866_aggregate_function_interval_length_sum
+01866_bit_positions_to_array
 01866_datetime64_cmp_with_constant
 01866_split_by_regexp
 01866_view_persist_settings
@@ -2185,6 +2199,7 @@
 01902_table_function_merge_db_repr
 01904_dictionary_default_nullable_type
 01905_to_json_string
+01906_bigint_accurate_cast_ubsan
 01906_h3_to_geo
 01906_lc_in_bug
 01906_partition_by_multiply_by_zero
@@ -2221,6 +2236,7 @@
 01924_argmax_bitmap_state
 01925_date_date_time_comparison
 01925_join_materialized_columns
+01925_map_populate_series_on_map
 01925_merge_prewhere_table
 01925_test_group_by_const_consistency
 01925_test_storage_merge_aliases
@@ -2336,6 +2352,7 @@
 02025_having_filter_column
 02025_nested_func_for_if_combinator
 02025_subcolumns_compact_parts
+02026_accurate_cast_or_default
 02026_arrayDifference_const
 02027_arrayCumSumNonNegative_const
 02027_ngrams
@@ -2395,6 +2412,7 @@
 02113_untuple_func_alias
 02115_map_contains_analyzer
 02116_tuple_element_analyzer
+02119_sumcount
 02123_MySQLWire_regression
 02124_comparison_betwwen_decimal_and_float
 02124_empty_uuid
@@ -2404,6 +2422,7 @@
 02125_constant_if_condition_and_not_existing_column
 02125_dict_get_type_nullable_fix
 02125_fix_storage_filelog
+02125_low_cardinality_int256
 02125_recursive_sql_user_defined_functions
 02125_transform_decimal_bug
 02126_alter_table_alter_column
@@ -2567,6 +2586,7 @@
 02235_check_table_sparse_serialization
 02236_explain_pipeline_join
 02236_json_each_row_empty_map_schema_inference
+02240_asof_join_biginteger
 02240_get_type_serialization_streams
 02241_array_first_last_or_null
 02241_short_circuit_short_column
@@ -3100,6 +3120,7 @@
 02458_key_condition_not_like_prefix
 02458_relax_too_many_parts
 02459_group_by_all
+02459_low_cardinality_uint128_aggregator
 02459_materialized_view_default_value
 02459_read_in_order_bufer
 02460_prewhere_row_level_policy
@@ -3376,6 +3397,7 @@
 02560_quantile_min_max
 02560_regexp_denial_of_service
 02560_window_ntile
+02560_with_fill_int256_int
 02561_sorting_constants_and_distinct_crash
 02561_with_fill_date_datetime_incompatible
 02562_regexp_extract
@@ -3515,6 +3537,7 @@
 02715_or_null
 02716_create_direct_dict_with_lifetime_throws
 02716_drop_if_empty
+02716_int256_arrayfunc
 02718_array_fold
 02719_aggregate_with_empty_string_key
 02720_row_policy_column_with_dots
@@ -3613,6 +3636,7 @@
 02796_calculate_text_stack_trace
 02796_projection_date_filter_on_view
 02797_aggregator_huge_mem_usage_bug
+02797_join_nested_lowcardinality_convert
 02797_range_nullable
 02797_transform_narrow_types
 02798_generic_transform
@@ -3727,6 +3751,7 @@
 02861_join_on_nullsafe_compare
 02861_replacing_merge_tree_with_cleanup
 02862_sorted_distinct_sparse_fix
+02862_uuid_reinterpret_as_numeric
 02863_decode_html_component
 02863_ignore_foreign_keys_in_tables_definition
 02863_interpolate_subquery
@@ -3779,6 +3804,7 @@
 02884_virtual_column_order_by
 02885_arg_min_max_combinator
 02886_binary_like
+02887_byteswap
 02887_format_readable_timedelta_subseconds
 02887_tuple_element_distributed
 02888_attach_partition_from_different_tables
@@ -3872,6 +3898,7 @@
 02920_fix_json_merge_patch
 02920_rename_column_of_skip_indices
 02920_unary_operators_functions
+02921_bit_hamming_distance_big_int
 02921_database_filesystem_path_check
 02921_fuzzbits_with_array_join
 02921_parameterized_view_except_queries
@@ -3972,6 +3999,7 @@
 02973_dictionary_table_exception_fix
 02974_analyzer_array_join_subcolumn
 02974_if_with_map
+02975_intdiv_with_decimal
 02977_csv_format_support_tuple
 02981_nested_bad_types
 02981_translate_fixedstring
@@ -3983,6 +4011,7 @@
 02983_empty_map
 02983_empty_map_hasToken
 02984_topk_empty_merge
+02985_if_over_big_int_decimal
 02985_minmax_index_aggregate_function
 02986_leftpad_fixedstring
 02987_group_array_intersect
@@ -4093,6 +4122,7 @@
 03022_alter_materialized_view_query_has_inner_table
 03023_analyzer_optimize_group_by_function_keys_with_nulls
 03023_remove_unused_column_distinct
+03024_total_rows_approx_is_set_for_system_zeros_and_generate_random
 03031_filter_float64_logical_error
 03031_input_format_allow_errors_num_bad_escape_sequence
 03031_read_in_order_optimization_with_virtual_row
@@ -4372,6 +4402,7 @@
 03165_parseReadableSize
 03165_string_functions_with_token_text_indexes
 03166_mv_prewhere_duplicating_name_bug
+03166_optimize_row_order_during_insert
 03166_skip_indexes_vertical_merge_1
 03166_skip_indexes_vertical_merge_2
 03167_base64_url_functions
@@ -4569,6 +4600,7 @@
 03246_json_tuple_decompress_race
 03246_range_literal_replacement_works
 03246_toStartOfInterval_date_timezone_bug
+03247_generic_arrayMin_arrayMax_fixes
 03247_json_extract_lc_nullable
 03247_materialized_view_select_intersect
 03247_object_column_copy
@@ -4608,6 +4640,7 @@
 03258_quantile_exact_weighted_issue
 03259_grouping_sets_aliases
 03259_join_condition_executed_block_bug
+03259_negate_key_overflow
 03259_orc_date_out_of_range
 03260_dynamic_low_cardinality_dict_bug
 03261_any_respect_camelCase_aliases
@@ -5424,6 +5457,7 @@
 03710_analyzer_limit_by_aggregate_validation
 03710_argAndMinMax
 03710_array_join_in_map_bug
+03710_midpoint
 03710_midpoint_jit
 03710_pr_join_with_mv
 03710_tuple_inside_nullable_function_tuple_element
@@ -5476,6 +5510,7 @@
 03725_json_dynamic_subcolumn_prewhere_zero_index_granularity_bytes
 03726_distributed_alias_column_order
 03727_alter_with_localhost_remote
+03727_block_structure_mismatch_after_filter_push_down
 03727_concat_with_separator_subquery
 03727_ipv4_parsing_bug
 03727_prewhere_intermediate_columns
@@ -5697,6 +5732,7 @@
 03793_with_fill_staleness_overflow
 03794_global_in_nullable_type_mismatch
 03794_setting_use_lightweight_primary_key_index_analysis
+03796_set_index_nested_indexhint_constant
 03797_convert_field_to_type_decimal_overflow
 03797_set_index_multiple_conditions_same_expression
 03798_nullable_primary_key_logical_error
@@ -6285,6 +6321,7 @@
 04054_caseWithExpression_nullable_when
 04054_create_or_replace_materialized_view
 04054_hash_join_with_row_store
+04054_join_optimizer_overlapping_column_names
 04054_limit_with_ties_offset_syntax
 04054_merge_after_alter_to_tuple
 04054_parse_datetime_best_effort_overflow
@@ -6606,6 +6643,7 @@
 04133_group_array_variants
 04134_single_value_data_complex_types
 04136_window_functions_frame_bounds
+04137_conversion_functions_edges
 04138_higher_order_lambda_functions
 04139_aggregate_function_states
 04141_array_lowcard_arithmetic_monotonicity
@@ -6662,6 +6700,7 @@
 04159_unique_key_ttl_rejected
 04160_unique_key_backup_rejected
 04161_geometry_constant_folding_variant_discriminator
+04161_null_subcolumn_after_metadata_only_nullable_alter
 04161_unique_key_insert_duplicate
 04165_skip_index_stale_type_after_alter
 04200_fix_time64_scale_conversion
@@ -6725,6 +6764,7 @@
 04202_variant_adaptor_all_incompatible
 04202_variant_basic_mode_only_nulls
 04203_analyzer_having_non_aggregate_compat
+04203_gcd_codec_real_compression_path
 04203_jemalloc_mergetree_arena_metrics
 04204_crosstab_variant_merge
 04204_distinct_outside_cte_103785
@@ -6856,6 +6896,7 @@
 04240_consistent_hash_bigint
 04240_exchange_tables_drops_mv_source_dependencies
 04240_intexp2_jit_overflow
+04240_jit_float_to_big_int_libcalls
 04240_json_extract_invalid_time_string
 04240_statistics_countmin_numeric_types
 04241_alias_array_to_string
@@ -7443,6 +7484,7 @@
 04407_naive_bayes_empty_input
 04407_obfuscate_inner_settings_default_reset
 04407_quantize_bfloat16_int8
+04408_array_element_with_array_index
 04408_ast_json_user_name_with_host_child_typing
 04408_create_or_replace_refresh_mv_to_target
 04408_datediff_datetime64_overflow
@@ -7758,6 +7800,7 @@
 04512_shared_null_map_default_implementation_for_nulls
 04512_short_circuit_constant_false_join
 04512_totime_datetime64_extreme_overflow
+04512_wide_type_pair_kernels_via_conversion
 04512_with_fill_interval_step_int64_overflow
 04513_array_element_enum_key_map
 04513_cascades_two_phase_aggregation_bucket_order
@@ -7772,6 +7815,7 @@
 04514_every_format_must_have_documentation
 04514_lwu_merge_on_key_many_patches
 04514_mergetree_analyze_indexes_alias_predicate
+04514_type_pair_matrix_arithmetic
 04515_every_server_setting_must_have_documentation
 04516_every_compression_codec_must_have_documentation
 04516_ie_join_duckdb_countzeros
@@ -7791,6 +7835,7 @@
 04518_type_pair_matrix_comparison_integer_left
 04519_every_dictionary_layout_must_have_documentation
 04519_ie_join_duckdb_minimal_overlap
+04519_type_pair_matrix_arithmetic_signed_wide
 04520_every_dictionary_source_must_have_documentation
 04520_ie_join_duckdb_projection
 04521_every_disk_type_must_have_documentation
@@ -7913,6 +7958,7 @@
 04602_valid_until_pre_1900_rejected
 04603_analyzer_compatibility_multiple_joins_qualify_column_names
 04603_async_insert_dedup_multi_partition
+04603_bit_to_array_big_int
 04603_cte_column_aliases_intersect_except
 04603_explain_analyze_join_matched_rows
 04603_join_using_nested_projection_alias
@@ -8206,6 +8252,7 @@
 04669_date32_wide_unsigned_saturation
 04669_distributed_plan_window_end_preceding_frame
 04669_fuse_filter_into_array_join
+04669_join_key_no_supertype
 04669_point_in_polygon_point_column_primary_key_index
 04669_query_condition_cache_lightweight_delete
 04670_any_join_take_last_row_no_swap
@@ -8272,6 +8319,7 @@
 04738_merge_subcolumn_of_alias_parent
 04741_buffer_two_filters_converted_column
 04743_buffer_two_filters_converted_column_parquet
+04745_join_low_cardinality_wide_int_key
 04755_groupconcat_fixedstring
 04756_nested_sibling_shared_offsets_prefetch
 04757_alter_modify_projection_settings
@@ -8288,6 +8336,7 @@
 04759_explain_analyze_join_matched_rows_merge_algorithms
 04759_merge_num_streams_uint32_truncation
 04759_single_argument_or_in_join_on
+04760_storage_join_composite_key_read
 04763_variant_adaptor_cancellation
 04766_merge_max_block_size_bytes_below_empty_column_size
 04767_array_lexicographic_nothing_element
@@ -8327,6 +8376,7 @@
 04812_predicate_pushdown_untuple
 04812_prewhere_statistics_tautology_last
 04812_row_policy_top_k_optimization
+04812_tsv_int_leading_zeros
 04812_view_if_permitted_else_operator_formatting
 04813_allow_statistics_blocks_column_declaration
 04813_block_nested_loop_join_routing
@@ -8334,6 +8384,7 @@
 04813_explain_analyze_join_matched_rows_across_chunks_parallel
 04813_gcd_codec_hash_signedness
 04813_non_constant_rhs_in_without_identifiers
+04814_gcd_codec_on_negative_integers
 04814_merge_prewhere_bare_column_explain_analyze
 04814_non_constant_all_null_tuple_rhs_in
 04814_theilsu_window_tiny_entropy
@@ -8826,6 +8877,7 @@
 05055_xgboost_integer_feature_keys
 05056_86045_nested_alias_lambda_argument_capture
 05056_array_intersect_nullable_null_presence
+05056_cast_literal_low_cardinality
 05056_grace_hash_memory_spill_scheduler
 05056_jit_bit_swap_last_two_argument_type
 05056_map_combinator_state_stranded_on_throw
@@ -8997,6 +9049,7 @@
 05105_sequence_match_datetime64
 05107_correlated_subquery_creating_sets
 05108_interpolate_keeps_set_placeholder
+05109_lcm_wide_integer_sign
 05110_reverse_utf8_not_injective
 05111_array_intersect_null_in_all_arrays
 05111_count_from_set_table
@@ -9170,6 +9223,7 @@
 05193_top_k_through_join_final_reverse_order
 05194_array_shift_nullable_default_compatibility
 05194_time_zone_libc_names
+05196_modulo_mixed_sign_operands
 05198_json_skip_index_typed_path_subcolumn
 05202_mutation_of_attached_part_with_dropped_column
 05205_vector_search_lightweight_delete_limit
@@ -9445,6 +9499,7 @@
 05237_trivial_count_sparsity_filter_stats_after_alter
 05238_aggregate_parameter_types_always_printed
 05238_analyzer_compatibility_allow_cte_redefinition
+05238_array_reverse_wide_integer
 05238_dpsub_conflict_detector_cross_join_kind
 05238_enum_to_datetime_overflow
 05238_inverse_dictionary_lookup_float_keys
@@ -9663,12 +9718,15 @@
 05296_conflict_detector_dynamic_join_key_null_match
 05296_join_using_alias_outermost_join_only
 05296_quantile_deterministic_merge_over_network
+05296_sql_compatible_division_for_integers
 05296_top_k_dynamic_filter_conjunction_name_clash
 05296_window_functions_ntile_large_bucket_count
 05297_prometheus_query_rfc3339_time
+05297_sql_compatible_division_for_integers_errors
 05297_window_functions_offset_functions_max_offset
 05298_sql_compatible_division_for_integers_optimizer
 05298_window_functions_frame_offset_bounds
+05299_sql_compatible_division_for_integers_types
 05299_window_functions_low_cardinality_arguments
 05301_memory_update_after_modify_column
 05306_json_shared_typed_paths_uncompressed_cache
@@ -10027,7 +10085,7 @@
 #     SELECT number % 2 AS k, count() FROM numbers(4) GROUP BY k WITH TOTALS
 #     -- 2 data rows, then UnimplementedError "unimplemented 7"
 #   Issue: not filed yet
-#   Tests: 116
+#   Tests: 117
 # 00015_totals_having_constants  # [totals-packet-unimplemented]
 # 00016_totals_having_constants  # [totals-packet-unimplemented]
 # 00038_totals_limit  # [totals-packet-unimplemented]
@@ -10079,6 +10137,7 @@
 # 02515_projections_with_totals  # [totals-packet-unimplemented]
 # 02516_join_with_totals_and_subquery_bug  # [totals-packet-unimplemented]
 # 02516_projections_with_rollup  # [totals-packet-unimplemented]
+# 02526_merge_join_int_decimal  # [totals-packet-unimplemented]
 # 02535_analyzer_group_by_use_nulls  # [totals-packet-unimplemented]
 # 02699_polygons_sym_difference_total  # [totals-packet-unimplemented]
 # 02699_polygons_sym_difference_total_analyzer  # [totals-packet-unimplemented]
@@ -10165,8 +10224,8 @@
 
 #-----------------------------------------------------------------------------
 # [type-unknown-nested-as-nothing] client: SILENT DATA CORRUPTION. A type that the client does not know, nested in Array, Nullable, Map, Tuple, LowCardinality or SimpleAggregateFunction, is read as Nothing (Void)
-#   The type parser gives Void for an unknown nested type name (Int256,
-#   UInt256, BFloat16, Interval*, Dynamic, Variant, AggregateFunction, ...)
+#   The type parser gives Void for an unknown nested type name (BFloat16,
+#   Interval*, Dynamic, Variant, AggregateFunction, ...)
 #   and ColumnNothing reads 0 bytes per value, so the rest of the block is
 #   read from the wrong bytes. The result is a wrong value without an error
 #   (NULL, an empty array), or a later error that names the wrong thing: a
@@ -10176,32 +10235,20 @@
 #   receive that waits until the receive timeout. LowCardinality of such a
 #   type throws ValidationError "Unexpected dictionary column type: Void".
 #   Reproduction:
-#     SELECT toNullable(toInt256(1)) AS x   -- type Nullable(Void), IsNull(0) = 0, no error
 #     SELECT map(1, INTERVAL 1 DAY) AS m    -- type Map(UInt8, Void), no error, value lost
-#     SELECT CAST(toInt256(1), 'SimpleAggregateFunction(sum, Int256)')  -- type Void, no error
 #     SELECT [1::Variant(UInt8)] AS a; SELECT 42  -- [] then UnimplementedError;
 #       SELECT 42 then returns a 39-row ProfileEvents block as its result
-#     SELECT toLowCardinality(toInt256(1)) SETTINGS allow_suspicious_low_cardinality_types = 1
-#       -- ValidationError "Unexpected dictionary column type: Void"
-#   The shim stops at a non-NULL value of a Void column (40 tests of triage
-#   4/5: their server types are Array(AggregateFunction(...)),
-#   Map(Int8, UInt256), Nullable(UInt256), Array(Nested(...)),
-#   Nullable(IntervalDay), Tuple(BFloat16), Nullable(QBit(...)),
-#   Array(Dynamic), Tuple(Variant(...)), ...: never a real Nothing value;
+#   The shim stops at a non-NULL value of a Void column. Examples include
+#   Array(AggregateFunction(...)), Array(Nested(...)), Nullable(IntervalDay),
+#   Tuple(BFloat16), Nullable(QBit(...)), Array(Dynamic) and Tuple(Variant(...)).
 #   SELECT [], [NULL], NULL, CAST(NULL, 'Nullable(Nothing)') render as the
-#   server does).
+#   server does.
 #   Issue: not filed yet
-#   Tests: 76
+#   Tests: 57
 # 01088_array_slice_of_aggregate_functions  # [type-unknown-nested-as-nothing]
-# 01318_map_add_map_subtract_on_map_type  # [type-unknown-nested-as-nothing]
-# 01550_create_map_type  # [type-unknown-nested-as-nothing]
-# 01556_accurate_cast_or_null  # [type-unknown-nested-as-nothing]
 # 01852_map_combinator  # [type-unknown-nested-as-nothing]
 # 01916_low_cardinality_interval  # [type-unknown-nested-as-nothing]
 # 01916_lowcard_dict_type  # [type-unknown-nested-as-nothing]
-# 01925_map_populate_series_on_map  # [type-unknown-nested-as-nothing]
-# 02119_sumcount  # [type-unknown-nested-as-nothing]
-# 02125_low_cardinality_int256  # [type-unknown-nested-as-nothing]
 # 02312_parquet_orc_arrow_names_tuples  # [type-unknown-nested-as-nothing]
 # 02342_analyzer_compound_types  # [type-unknown-nested-as-nothing]
 # 02354_vector_search_queries  # [type-unknown-nested-as-nothing]
@@ -10211,13 +10258,8 @@
 # 02428_combinators_with_over_statement  # [type-unknown-nested-as-nothing]
 # 02429_combinators_in_array_reduce  # [type-unknown-nested-as-nothing]
 # 02430_initialize_aggregation_with_combinators  # [type-unknown-nested-as-nothing]
-# 02459_low_cardinality_uint128_aggregator  # [type-unknown-nested-as-nothing]
-# 02716_int256_arrayfunc  # [type-unknown-nested-as-nothing]
-# 02797_join_nested_lowcardinality_convert  # [type-unknown-nested-as-nothing]
 # 03149_variant_pop_back_typo  # [type-unknown-nested-as-nothing]
-# 03166_optimize_row_order_during_insert  # [type-unknown-nested-as-nothing]
 # 03231_dynamic_incomplete_type_insert_bug  # [type-unknown-nested-as-nothing]
-# 03247_generic_arrayMin_arrayMax_fixes  # [type-unknown-nested-as-nothing]
 # 03367_bfloat16_tuple_final  # [type-unknown-nested-as-nothing]
 # 03369_bfloat16_map  # [type-unknown-nested-as-nothing]
 # 03371_bfloat16_special_values  # [type-unknown-nested-as-nothing]
@@ -10229,7 +10271,6 @@
 # 03707_function_array_remove  # [type-unknown-nested-as-nothing]
 # 03708_low_cardinality_aggregate_state_compatibility  # [type-unknown-nested-as-nothing]
 # 03726_array_union_with_dynamic_argument  # [type-unknown-nested-as-nothing]
-# 03796_set_index_nested_indexhint_constant  # [type-unknown-nested-as-nothing]
 # 03926_qbit_cast_from_nullable_array  # [type-unknown-nested-as-nothing]
 # 03927_formatting_consistency_tuple_on_clause  # [type-unknown-nested-as-nothing]
 # 04029_json_typed_path_type_hint_subcolumn  # [type-unknown-nested-as-nothing]
@@ -10237,36 +10278,29 @@
 # 04092_kql_conformance_baby_kusto  # [type-unknown-nested-as-nothing]
 # 04093_remove_mutable_from_functions_lowcardinality  # [type-unknown-nested-as-nothing]
 # 04101_json_skip_regexp_parentheses_in_type_hint  # [type-unknown-nested-as-nothing]
-# 04161_null_subcolumn_after_metadata_only_nullable_alter  # [type-unknown-nested-as-nothing]
 # 04256_arrayRemove_variant_no_throw_on_mismatch  # [type-unknown-nested-as-nothing]
 # 04327_runtime_filter_nested_variant  # [type-unknown-nested-as-nothing]
 # 04337_variant_to_column_inplace_mutation  # [type-unknown-nested-as-nothing]
-# 04408_array_element_with_array_index  # [type-unknown-nested-as-nothing]
 # 04408_random_hadamard_transform  # [type-unknown-nested-as-nothing]
 # 04489_qbit_cast_to_array  # [type-unknown-nested-as-nothing]
 # 04495_qbit_stride_cast_to_array  # [type-unknown-nested-as-nothing]
 # 04503_reinterpret_array_to_string  # [type-unknown-nested-as-nothing]
 # 04509_array_sort_numeric_fast_path  # [type-unknown-nested-as-nothing]
 # 04539_arithmetic_context_free_execution  # [type-unknown-nested-as-nothing]
-# 04603_bit_to_array_big_int  # [type-unknown-nested-as-nothing]
 # 04628_logical_optimizer_in_rewrite_variant_type  # [type-unknown-nested-as-nothing]
 # 04676_kql_function_families  # [type-unknown-nested-as-nothing]
-# 04745_join_low_cardinality_wide_int_key  # [type-unknown-nested-as-nothing]
 # 04812_json_nested_array_size_subcolumn  # [type-unknown-nested-as-nothing]
 # 04846_kql_bin_timespan_bin_at_alignment_decimal_range  # [type-unknown-nested-as-nothing]
 # 04903_kql_nullable_timespan_dynamic_literals  # [type-unknown-nested-as-nothing]
 # 05054_deduplicated_rows_need_query_determinism  # [type-unknown-nested-as-nothing]
-# 05056_cast_literal_low_cardinality  # [type-unknown-nested-as-nothing]
 # 05059_nested_variant_constant_folding_distributed  # [type-unknown-nested-as-nothing]
 # 05076_empty_container_cast_to_variant  # [type-unknown-nested-as-nothing]
 # 05104_array_intersect_nullable_overflow  # [type-unknown-nested-as-nothing]
 # 05213_json_shared_data_size_subcolumn_advanced  # [type-unknown-nested-as-nothing]
 # 05229_cast_array_of_map_to_variant  # [type-unknown-nested-as-nothing]
-# 05238_array_reverse_wide_integer  # [type-unknown-nested-as-nothing]
 # 05260_nested_json_wide_parts  # [type-unknown-nested-as-nothing]
 # 05293_json_shared_typed_paths_nested_column  # [type-unknown-nested-as-nothing]
 # 05293_memory_nested_member_added_by_alter  # [type-unknown-nested-as-nothing]
-# 05299_sql_compatible_division_for_integers_types  # [type-unknown-nested-as-nothing]
 # 05320_nested_member_added_by_alter_subcolumns  # [type-unknown-nested-as-nothing]
 
 #-----------------------------------------------------------------------------
@@ -10282,23 +10316,31 @@
 #     SELECT CAST([0.1, NULL] AS Array(Nullable(Decimal256(76))))
 #     -- [-0.0000...00154262283864711497..., NULL] and NO error
 #   Issue: not filed yet
-#   Tests: 25
+#   Tests: 33
 # 00700_decimal_round  # [decimal256-as-int128]
 # 00758_array_reverse  # [decimal256-as-int128]
 # 00918_json_functions  # [decimal256-as-int128]
 # 01025_array_compact_generic  # [decimal256-as-int128]
 # 01440_big_int_exotic_casts  # [decimal256-as-int128]
+# 01676_reinterpret_as  # [decimal256-as-int128]
 # 01721_dictionary_decimal_p_s  # [decimal256-as-int128]
+# 01822_short_circuit  # [decimal256-as-int128]
 # 01852_cast_operator_2  # [decimal256-as-int128]
 # 02155_binary_op_between_float_and_decimal  # [decimal256-as-int128]
 # 02410_to_decimal_or_default  # [decimal256-as-int128]
 # 02475_precise_decimal_arithmetics  # [decimal256-as-int128]
+# 02586_generate_random_structure  # [decimal256-as-int128]
 # 02685_decimal256_various  # [decimal256-as-int128]
 # 02709_generate_random_valid_decimals_and_bools  # [decimal256-as-int128]
+# 02813_optimize_lazy_materialization  # [decimal256-as-int128]
+# 02872_gcd_codec  # [decimal256-as-int128]
 # 02875_fix_column_decimal_serialization  # [decimal256-as-int128]
 # 03165_round_scale_as_column  # [decimal256-as-int128]
 # 03314_divide_decimal_short_circuit  # [decimal256-as-int128]
+# 03456_wide_integer_cross_platform_consistency  # [decimal256-as-int128]
+# 03457_wide_integer_double_conversion_edge_cases  # [decimal256-as-int128]
 # 04143_if_decimal_int_literal_jit  # [decimal256-as-int128]
+# 04650_min_max_wide_integers  # [decimal256-as-int128]
 # 04859_quantile_interpolated_integer_boundary  # [decimal256-as-int128]
 # 04904_quantile_decimal_wide_boundary_no_ub  # [decimal256-as-int128]
 # 05032_group_uniq_array_malformed_state  # [decimal256-as-int128]
@@ -10314,11 +10356,12 @@
 #   Reproduction:
 #     SELECT tuple() AS t  -- ValidationError "AST child element index out of bounds: 0"
 #   Issue: not filed yet
-#   Tests: 37
+#   Tests: 38
 # 01045_array_zip  # [type-empty-tuple]
 # 02494_query_cache_empty_tuple  # [type-empty-tuple]
 # 02891_empty_tuple  # [type-empty-tuple]
 # 03167_empty_tuple_concat  # [type-empty-tuple]
+# 03205_column_type_check  # [type-empty-tuple]
 # 03229_empty_tuple_in_array  # [type-empty-tuple]
 # 03230_array_zip_unaligned  # [type-empty-tuple]
 # 03268_empty_tuple_update  # [type-empty-tuple]
@@ -10658,67 +10701,6 @@
 # 05237_merge_table_variant_element_subcolumn  # [type-variant]
 
 #-----------------------------------------------------------------------------
-# [type-int256] client: Int256 and UInt256 are not supported
-#   Reproduction: SELECT toInt256(1), SELECT toUInt256(1)
-#   -- "unsupported column type: Int256" / "UInt256"
-#   03024 reads `generateRandom()` without a structure: the server picks
-#   random column types, so the test fails only when it picks a type that the
-#   client cannot read (UInt256 or Int256 in each of the three allowlist
-#   checks; it passed in the sweep).
-#   Issue: not filed yet
-#   Tests: 50
-# 00653_running_difference  # [type-int256]
-# 01440_big_int_arithm  # [type-int256]
-# 01440_big_int_least_greatest  # [type-int256]
-# 01440_big_int_shift  # [type-int256]
-# 01457_int256_hashing  # [type-int256]
-# 01459_decimal_casts  # [type-int256]
-# 01475_fix_bigint_shift  # [type-int256]
-# 01554_bloom_filter_index_big_integer_uuid  # [type-int256]
-# 01601_accurate_cast  # [type-int256]
-# 01676_reinterpret_as  # [type-int256]
-# 01746_convert_type_with_default  # [type-int256]
-# 01822_short_circuit  # [type-int256]
-# 01866_bit_positions_to_array  # [type-int256]
-# 01906_bigint_accurate_cast_ubsan  # [type-int256]
-# 02026_accurate_cast_or_default  # [type-int256]
-# 02240_asof_join_biginteger  # [type-int256]
-# 02526_merge_join_int_decimal  # [type-int256]
-# 02560_with_fill_int256_int  # [type-int256]
-# 02586_generate_random_structure  # [type-int256]
-# 02813_optimize_lazy_materialization  # [type-int256]
-# 02862_uuid_reinterpret_as_numeric  # [type-int256]
-# 02872_gcd_codec  # [type-int256]
-# 02887_byteswap  # [type-int256]
-# 02921_bit_hamming_distance_big_int  # [type-int256]
-# 02975_intdiv_with_decimal  # [type-int256]
-# 02985_if_over_big_int_decimal  # [type-int256]
-# 03024_total_rows_approx_is_set_for_system_zeros_and_generate_random  # [type-int256]
-# 03205_column_type_check  # [type-int256]
-# 03259_negate_key_overflow  # [type-int256]
-# 03456_wide_integer_cross_platform_consistency  # [type-int256]
-# 03457_wide_integer_double_conversion_edge_cases  # [type-int256]
-# 03595_funcs_on_zero  # [type-int256]
-# 03710_midpoint  # [type-int256]
-# 03727_block_structure_mismatch_after_filter_push_down  # [type-int256]
-# 04054_join_optimizer_overlapping_column_names  # [type-int256]
-# 04137_conversion_functions_edges  # [type-int256]
-# 04203_gcd_codec_real_compression_path  # [type-int256]
-# 04240_jit_float_to_big_int_libcalls  # [type-int256]
-# 04512_wide_type_pair_kernels_via_conversion  # [type-int256]
-# 04514_type_pair_matrix_arithmetic  # [type-int256]
-# 04519_type_pair_matrix_arithmetic_signed_wide  # [type-int256]
-# 04650_min_max_wide_integers  # [type-int256]
-# 04669_join_key_no_supertype  # [type-int256]
-# 04760_storage_join_composite_key_read  # [type-int256]
-# 04812_tsv_int_leading_zeros  # [type-int256]
-# 04814_gcd_codec_on_negative_integers  # [type-int256]
-# 05109_lcm_wide_integer_sign  # [type-int256]
-# 05196_modulo_mixed_sign_operands  # [type-int256]
-# 05296_sql_compatible_division_for_integers  # [type-int256]
-# 05297_sql_compatible_division_for_integers_errors  # [type-int256]
-
-#-----------------------------------------------------------------------------
 # [type-interval] client: Interval types are not supported
 #   Reproduction: SELECT toIntervalSecond(1)  -- "unsupported column type: IntervalSecond"
 #   (all units: Nanosecond .. Year)
@@ -10804,13 +10786,14 @@
 # [type-bfloat16] client: BFloat16 is not supported
 #   Reproduction: SELECT toBFloat16(1)  -- "unsupported column type: BFloat16"
 #   Issue: not filed yet
-#   Tests: 15
+#   Tests: 16
 # 00516_is_inf_nan  # [type-bfloat16]
 # 03269_bf16  # [type-bfloat16]
 # 03323_bfloat16_least_supertype  # [type-bfloat16]
 # 03366_bfloat16_sorting  # [type-bfloat16]
 # 03400_output_format_float_precision  # [type-bfloat16]
 # 03551_cast_decimal_to_float  # [type-bfloat16]
+# 03595_funcs_on_zero  # [type-bfloat16]
 # 04075_float_to_string_format  # [type-bfloat16]
 # 04148_key_condition_safe_cast_coverage  # [type-bfloat16]
 # 04489_values_float32_conversion_and_in  # [type-bfloat16]

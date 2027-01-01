@@ -27,9 +27,9 @@ and of the [JavaScript](https://github.com/ClickHouse/clickhouse-js/tree/main/te
 and [Java](https://github.com/ClickHouse/clickhouse-java/tree/main/tests/clickhouse-client)
 harnesses.
 
-On ClickHouse 26.10.4.207, the allowlist runs **10,004 tests**. **981 tests**
-are known failures in **23 groups**: 19 groups of bugs and gaps in
-clickhouse-cpp (683 tests) and 4 groups of gaps in the shim (298 tests). See
+On ClickHouse 26.10.4.207, the allowlist runs **10,062 tests**. **923 tests**
+are known failures in **22 groups**. Of these, 18 groups cover bugs and gaps
+in clickhouse-cpp (625 tests) and 4 cover gaps in the shim (298 tests). See
 [Known failures](#known-failures).
 
 ## Run the tests locally
@@ -269,7 +269,9 @@ some tests read their own queries from `system.query_log`.
   Strings are escaped at the top level and quoted inside `Array`, `Tuple`
   and `Map`; NULL is `\N` or `NULL`. Floats are the shortest text that reads
   back as the same value, in the server's layout. Decimals have no trailing
-  zeros. `DateTime` and `DateTime64` values are written in the time zone of
+  zeros. The shim writes `Int256` and `UInt256` in base 10 with the client's
+  `Bignum` functions, including values in `LowCardinality` dictionaries.
+  `DateTime` and `DateTime64` values are written in the time zone of
   the type, or in the server time zone of the handshake
   (`ServerInfo::timezone`) when the type has none (with the tz database of
   the system). The server's fixed-offset zones `Fixed/UTC+HH:MM:SS` and
@@ -346,7 +348,7 @@ before you add it again.
 
 - The `build` job builds the shim once with `scripts/build.sh` and runs the
   unit tests. The test jobs use its programs.
-- The test jobs are 8 round-robin shards of the allowlist, about 1,250 tests
+- The test jobs are 8 round-robin shards of the allowlist, about 1,258 tests
   each, at `-j 4`. Each job starts the server of the pinned version with
   `CLICKHOUSE_SKIP_USER_SETUP=1` and the host name of the runner (see
   [Run the tests locally](#run-the-tests-locally)). Shard 1 also runs the
