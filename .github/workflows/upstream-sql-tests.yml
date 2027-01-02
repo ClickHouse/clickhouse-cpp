@@ -120,7 +120,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Round-robin shards of the allowlist (10,004 tests), about 1,250
+        # Round-robin shards of the allowlist (10,062 tests), about 1,258
         # tests each. A full run takes about 11 minutes at -j 6, so a shard
         # takes a few minutes on a 4-vCPU runner. Change SHARD_TOTAL below
         # together with this list.

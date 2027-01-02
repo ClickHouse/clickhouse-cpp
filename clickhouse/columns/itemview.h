@@ -3,6 +3,7 @@
 #include "../types/types.h"
 #include "../exceptions.h"
 
+#include <cstring>
 #include <string_view>
 #include <stdexcept>
 #include <type_traits>
@@ -25,12 +26,15 @@ struct ItemView {
 
 private:
     template <typename T>
+    static constexpr bool IsNumeric = std::is_fundamental_v<T>
+        || std::is_same_v<T, Int128> || std::is_same_v<T, UInt128>
+        || std::is_same_v<T, Int256> || std::is_same_v<T, UInt256>;
+
+    template <typename T>
     inline auto ConvertToStorageValue(const T& t) {
         if constexpr (std::is_same_v<std::string_view, T> || std::is_same_v<std::string, T>) {
             return std::string_view{t};
-        } else if constexpr (std::is_fundamental_v<T>
-                          || std::is_same_v<Int128, std::decay_t<T>>
-                          || std::is_same_v<UInt128, std::decay_t<T>>) {
+        } else if constexpr (IsNumeric<std::decay_t<T>>) {
             return std::string_view{reinterpret_cast<const char*>(&t), sizeof(T)};
         } else {
             static_assert(!std::is_same_v<T, T>, "Unknown type, which can't be stored in ItemView");
@@ -67,11 +71,12 @@ public:
         using ValueType = std::remove_cv_t<std::decay_t<T>>;
         if constexpr (std::is_same_v<std::string_view, ValueType> || std::is_same_v<std::string, ValueType>) {
             return data;
-        } else if constexpr (std::is_fundamental_v<ValueType>
-                          || std::is_same_v<Int128, ValueType>
-                          || std::is_same_v<UInt128, ValueType>) {
+        } else if constexpr (IsNumeric<ValueType>) {
             if (sizeof(ValueType) == data.size()) {
-                return *reinterpret_cast<const T*>(data.data());
+                // A view can refer to unaligned bytes, e.g. a dictionary's zero item.
+                ValueType value;
+                std::memcpy(&value, data.data(), sizeof(value));
+                return value;
             } else {
                 throw AssertionError("Incompatitable value type and size. Requested size: "
                         + std::to_string(sizeof(ValueType)) + " stored size: " + std::to_string(data.size()));

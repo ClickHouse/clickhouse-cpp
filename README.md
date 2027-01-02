@@ -188,7 +188,7 @@ still might break.
 * LowCardinality(String) or LowCardinality(FixedString(N))
 * Tuple
 * UInt8, UInt16, UInt32, UInt64, Int8, Int16, Int32, Int64
-* UInt128, Int128
+* UInt128, Int128, UInt256, Int256
 * UUID
 * Map
 * Point, Ring, Polygon, MultiPolygon
@@ -198,6 +198,26 @@ Important notes:
 - With CMake Bool type is mapped to `clickhouse::ColumnUInt8` by default for backwards compatibility. Use
 `-DCH_MAP_BOOL_TO_UINT8=OFF` to map Bool to `clickhouse::ColumnBool`.
 - JSON requires requires setting `output_format_native_write_json_as_string=1 enabled for the query.
+
+### 256-bit integers
+
+Use `ColumnUInt256` and `ColumnInt256` with the same API as other integer columns.
+Both types store four 64-bit words in `limbs`, least significant word first.
+`Int256` uses two's complement. No extra library is required.
+
+```cpp
+clickhouse::ColumnUInt256 amounts;
+amounts.Append(clickhouse::Bignum::StringToUInt256("340282366920938463463374607431768211456"));
+std::cout << amounts.At(0) << '\n';
+
+clickhouse::ColumnInt256 changes;
+changes.Append(-42);
+std::string delta = clickhouse::Bignum::Int256ToString(changes.At(0));
+```
+
+`Bignum::StringToUInt256` and `Bignum::StringToInt256` throw `ValidationError`
+for invalid decimal strings and values outside the target range.
+The types support comparison and decimal output. Use a separate library for arithmetic.
 
 ## Batch Insertion
 

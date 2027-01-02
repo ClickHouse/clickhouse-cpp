@@ -44,13 +44,15 @@ std::string TrimLeadingZeros(const std::string& str) {
 
 // `limbs` is given in hi-lo order (most significant 32-bit word first),
 // 4 words for a 128-bit integer.
-UInt128 ToUInt128(const std::vector<uint32_t>& limbs) {
+UInt128 ToUInt128(const TestSample& sample) {
+    const auto& limbs = sample.second;
     const uint64_t hi = (static_cast<uint64_t>(limbs[0]) << 32) | limbs[1];
     const uint64_t lo = (static_cast<uint64_t>(limbs[2]) << 32) | limbs[3];
     return Bignum::MakeUInt128(hi, lo);
 }
 
-Int128 ToInt128(const std::vector<uint32_t>& limbs) {
+Int128 ToInt128(const TestSample& sample) {
+    const auto& limbs = sample.second;
     const uint64_t hi = (static_cast<uint64_t>(limbs[0]) << 32) | limbs[1];
     const uint64_t lo = (static_cast<uint64_t>(limbs[2]) << 32) | limbs[3];
     return Bignum::MakeInt128(static_cast<int64_t>(hi), lo);
@@ -89,12 +91,11 @@ protected:
         auto id  = std::make_shared<ColumnUInt64>();
         auto col = std::make_shared<ColumnType>();
         for (size_t i = 0; i < samples.size(); ++i) {
-            const auto& [value, limbs] = samples[i];
-            const ValueType v = convert(limbs);
+            const ValueType v = convert(samples[i]);
             id->Append(i);
             col->Append(v);
             expected_values.push_back(v);
-            expected_strings.push_back(TrimLeadingZeros(value));
+            expected_strings.push_back(TrimLeadingZeros(samples[i].first));
         }
 
         Block b;
@@ -133,4 +134,18 @@ TEST_F(BignumRoundtripCase, UnsignedInt128) {
 TEST_F(BignumRoundtripCase, SignedInt128) {
     RunRoundtrip<ColumnInt128>("test_clickhouse_cpp_bignum_i128", "Int128",
                                SignedInt128Samples(), ToInt128);
+}
+
+TEST_F(BignumRoundtripCase, UnsignedInt256) {
+    RunRoundtrip<ColumnUInt256>("test_clickhouse_cpp_bignum_u256", "UInt256",
+                                UnsignedInt256Samples(), [](const TestSample& sample) {
+                                    return Bignum::StringToUInt256(sample.first);
+                                });
+}
+
+TEST_F(BignumRoundtripCase, SignedInt256) {
+    RunRoundtrip<ColumnInt256>("test_clickhouse_cpp_bignum_i256", "Int256",
+                               SignedInt256Samples(), [](const TestSample& sample) {
+                                    return Bignum::StringToInt256(sample.first);
+                                });
 }

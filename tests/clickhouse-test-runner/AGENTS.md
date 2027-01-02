@@ -27,9 +27,10 @@ goal. A failed test is information. Do not hide it.
    bug, for example by another way to read a value, a setting that the
    client needs to read a type, or a correction of a wrong value. The shim
    must use the client as a user does: `Client::Execute` with a `Query`, and
-   the typed column class of each column type. A type that the client cannot
-   read is a client gap (a known failure), not something for the shim to work
-   around.
+   the typed column class of each column type. For example, the shim reads
+   `ColumnInt256` and `ColumnUInt256` and formats their values with `Bignum`.
+   A type that the client cannot read is a client gap (a known failure).
+   Do not work around it in the shim.
 4. **Remove a test from the allowlist only when it cannot pass for an
    environment cause.** Write the reason in the commit message.
 5. **A test that fails because of a client bug or a shim gap stays

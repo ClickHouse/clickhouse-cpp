@@ -205,6 +205,14 @@ TEST(RenderValue, Numbers) {
     i128->Append(Bignum::MakeInt128(-1, ~uint64_t{0} - 4));  // -5
     EXPECT_EQ("-5", Render(i128));
 
+    auto i256 = Make<ColumnInt256>();
+    i256->Append(std::numeric_limits<Int256>::min());
+    EXPECT_EQ("-57896044618658097711785492504343953926634992332820282019728792003956564819968", Render(i256));
+
+    auto u256 = Make<ColumnUInt256>();
+    u256->Append(std::numeric_limits<UInt256>::max());
+    EXPECT_EQ("115792089237316195423570985008687907853269984665640564039457584007913129639935", Render(u256));
+
     auto u64 = Make<ColumnUInt64>();
     u64->Append(std::numeric_limits<uint64_t>::max());
     EXPECT_EQ("18446744073709551615", Render(u64));

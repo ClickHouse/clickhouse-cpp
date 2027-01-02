@@ -24,6 +24,13 @@ public:
     /// Appends one element to the end of column.
     void Append(const T& value);
 
+    // An integer literal 0 can also convert to ColumnRef. Prefer the numeric overload.
+    template <typename U, std::enable_if_t<std::is_integral_v<U> && std::is_constructible_v<T, U> &&
+        (std::is_same_v<T, Int256> || std::is_same_v<T, UInt256>), int> = 0>
+    void Append(U value) {
+        Append(T{value});
+    }
+
     /// Returns element at given row number.
     const T& At(size_t n) const;
 
@@ -70,12 +77,14 @@ using ColumnUInt16  = ColumnVector<uint16_t>;
 using ColumnUInt32  = ColumnVector<uint32_t>;
 using ColumnUInt64  = ColumnVector<uint64_t>;
 using ColumnUInt128 = ColumnVector<UInt128>;
+using ColumnUInt256 = ColumnVector<UInt256>;
 
 using ColumnInt8    = ColumnVector<int8_t>;
 using ColumnInt16   = ColumnVector<int16_t>;
 using ColumnInt32   = ColumnVector<int32_t>;
 using ColumnInt64   = ColumnVector<int64_t>;
 using ColumnInt128  = ColumnVector<Int128>;
+using ColumnInt256  = ColumnVector<Int256>;
 
 using ColumnFloat32 = ColumnVector<float>;
 using ColumnFloat64 = ColumnVector<double>;
